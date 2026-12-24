@@ -1,0 +1,43 @@
+name: pages
+# Publica o site. Roda a cada push na main e depois de cada previsão diária.
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+  workflow_run:
+    workflows: [forecast]
+    types: [completed]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd web && npm install --no-audit --no-fund && npm run build
+      - name: Juntar a última previsão (Release forecast-latest), se existir
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p web/dist/forecast/latest
+          if gh release download forecast-latest -p forecast.tar.gz -D /tmp -R "$GITHUB_REPOSITORY"; then
+            tar -xzf /tmp/forecast.tar.gz -C web/dist/forecast/latest
+          else
+            echo "Ainda não há previsão publicada."
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: web/dist }
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4

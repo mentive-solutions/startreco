@@ -1,0 +1,25 @@
+name: labels
+# Rótulos (JRC, períodos de retorno) e chuva extrema (CHIRPS, Gumbel) -> Release labels-v1
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Tag da Release", default: "labels-v1" }
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: df -h . && python pipeline/labels.py --out out/labels
+      - name: Publicar na Release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          TAG="${{ inputs.tag || 'labels-v1' }}"
+          tar -czf labels.tar.gz -C out/labels .
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" -t "$TAG" -n "Rótulos JRC e chuva extrema CHIRPS do StarTreco. Ver meta.json."
+          gh release upload "$TAG" labels.tar.gz out/labels/meta.json --clobber

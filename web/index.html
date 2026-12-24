@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>StarTreco · Previsão de inundação no Brasil</title>
+  <meta name="description" content="Protótipo da Mentive: chuva prevista e áreas com ameaça de inundação no Brasil." />
+</head>
+<body>
+  <header class="topo">
+    <div class="marca"><strong>StarTreco</strong> <span>previsão de inundação · protótipo</span></div>
+    <form id="busca" class="busca" role="search" autocomplete="off">
+      <label for="regiao" class="sr">Estado ou município</label>
+      <input id="regiao" list="lista-regioes" placeholder="Busque um estado ou município" />
+      <datalist id="lista-regioes"></datalist>
+      <button type="submit">Ver</button>
+    </form>
+  </header>
+  <main>
+    <div id="mapa" aria-label="Mapa do Brasil"></div>
+    <section class="painel" aria-live="polite">
+      <div class="linha-tempo">
+        <label for="dia">Dia da previsão: <output id="dia-rotulo">hoje</output></label>
+        <input id="dia" type="range" min="0" max="15" value="0" step="1" />
+      </div>
+      <div id="regiao-info" class="regiao-info">Escolha uma região para ver a chuva prevista.</div>
+      <canvas id="grafico" width="360" height="110" aria-label="Chuva prevista por dia"></canvas>
+      <div id="camada-info" class="camada-info"></div>
+      <div class="legenda" id="legenda" hidden>
+        <span><i style="background:#fde68a"></i>baixa</span>
+        <span><i style="background:#f59e0b"></i>média</span>
+        <span><i style="background:#b91c1c"></i>alta</span>
+        <small>ameaça de inundação</small>
+      </div>
+      <p class="aviso">Protótipo em teste. Não substitui os alertas da Defesa Civil.</p>
+      <details class="creditos"><summary>Fontes e créditos</summary>
+        <p>Chuva prevista: Open-Meteo. Limites: IBGE. Mapa base: © colaboradores do OpenStreetMap. Relevo: Copernicus DEM (ESA). Cobertura da terra: ESA WorldCover. Solo: ISRIC SoilGrids. Mapas de ameaça para treino: JRC (Comissão Europeia). Chuva histórica: CHIRPS (UCSB).</p>
+      </details>
+    </section>
+  </main>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

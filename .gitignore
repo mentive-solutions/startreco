@@ -1,0 +1,11 @@
+node_modules/
+web/dist/
+data/
+out/
+*.tif
+*.npz
+*.onnx
+*.pt
+__pycache__/
+.pytest_cache/
+.venv/

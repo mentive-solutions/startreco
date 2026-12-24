@@ -1,0 +1,25 @@
+name: data-static
+# Camadas estáticas do Brasil (relevo, drenagem, cobertura, solo) -> Release data-static-v1
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Tag da Release", default: "data-static-v1" }
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: python pipeline/data_static.py --out out/static
+      - name: Publicar na Release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          TAG="${{ inputs.tag || 'data-static-v1' }}"
+          tar -czf static.tar.gz -C out/static .
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" -t "$TAG" -n "Camadas estáticas do StarTreco (grade 30\"). Ver meta.json."
+          gh release upload "$TAG" static.tar.gz out/static/meta.json --clobber
