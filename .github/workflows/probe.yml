@@ -1,0 +1,18 @@
+name: probe
+# Ferramenta de diagnóstico: mostra cabeçalho e início da resposta de endereços de dados
+# (a nuvem dos agentes não alcança vários desses servidores; as Actions alcançam).
+on:
+  workflow_dispatch:
+    inputs:
+      urls: { description: "Endereços separados por espaço", required: true }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - env: { URLS: "${{ inputs.urls }}" }
+        run: |
+          for u in $URLS; do
+            echo "=== $u"
+            curl -sSIL --max-time 60 "$u" | grep -iE "^(HTTP|content-type|content-length|location)" || true
+            curl -sSL --max-time 60 -r 0-6000 "$u" | head -c 6000 | sed 's/></>\n</g' | grep -iE "href|title|<a |error" | head -80 || true
+          done
