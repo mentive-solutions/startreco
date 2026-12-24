@@ -117,3 +117,44 @@ def soilgrids(var, depths=("0-5cm", "5-15cm", "15-30cm"), grid=GRID):
             a[a <= 0] = np.nan
         acc = a if acc is None else acc + a; n += 1
     return acc / n
+
+
+GSW = ("https://storage.googleapis.com/global-surface-water/downloads2021/occurrence/"
+       "occurrence_{lon}_{lat}v1_4_2021.tif")
+
+
+def gsw_occurrence(workers=8, sub=4, episodic_max=75, grid=GRID):
+    """JRC Global Surface Water 1984-2021 (ocorrência da água, 30 m), agregado para 30".
+
+    Retorna (episodic, permanent, mean): fração de cada pixel com água às vezes (1..episodic_max %),
+    fração com água quase sempre (> episodic_max %) e ocorrência média (%). Água "às vezes" é o
+    sinal observado de área inundável que usamos como rótulo da U-Net."""
+    out = np.full((3, grid.height, grid.width), np.nan, np.float32)
+    w, s, e, n = grid.bounds
+    tiles = [(la, lo) for la in range(int(np.floor(s / 10) * 10), int(np.ceil(n / 10) * 10), 10)
+             for lo in range(int(np.floor(w / 10) * 10), int(np.ceil(e / 10) * 10), 10)]
+
+    def one(t):
+        la, lo = t  # canto sudoeste
+        top = la + 10
+        name = GSW.format(lon=f"{abs(lo)}{'W' if lo < 0 else 'E'}", lat=f"{abs(top)}{'S' if top < 0 else 'N'}")
+        m = 10 * PX
+        try:
+            with rasterio.Env(**ENV), rasterio.open("/vsicurl/" + name) as src:
+                a = src.read(1, out_shape=(m * sub, m * sub), resampling=Resampling.nearest)
+        except rasterio.errors.RasterioIOError:
+            return t, None
+        valid = a <= 100
+        cnt = valid.reshape(m, sub, m, sub).sum((1, 3)).astype(np.float32)
+        ep = ((a >= 1) & (a <= episodic_max)).reshape(m, sub, m, sub).sum((1, 3)) / np.maximum(cnt, 1)
+        pm = ((a > episodic_max) & valid).reshape(m, sub, m, sub).sum((1, 3)) / np.maximum(cnt, 1)
+        mean = np.where(valid, a, 0).reshape(m, sub, m, sub).sum((1, 3)) / np.maximum(cnt, 1)
+        blk = np.stack([ep, pm, mean]).astype(np.float32)
+        blk[:, cnt == 0] = np.nan
+        return t, blk
+
+    with ThreadPoolExecutor(workers) as ex:
+        for (la, lo), blk in ex.map(one, tiles):
+            if blk is not None:
+                _place(out, blk, la, lo, 10, grid)
+    return out

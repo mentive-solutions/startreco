@@ -1,5 +1,5 @@
 name: labels
-# Rótulos (JRC, períodos de retorno) e chuva extrema (CHIRPS, Gumbel) -> Release labels-v1
+# Rótulos: água observada (JRC Global Surface Water); JRC GloFAS e CHIRPS opcionais -> Release labels-v1
 on:
   workflow_dispatch:
     inputs:
@@ -21,5 +21,5 @@ jobs:
         run: |
           TAG="${{ inputs.tag || 'labels-v1' }}"
           tar -czf labels.tar.gz -C out/labels .
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" -t "$TAG" -n "Rótulos JRC e chuva extrema CHIRPS do StarTreco. Ver meta.json."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" -t "$TAG" -n "Rótulos do StarTreco (água observada do JRC Global Surface Water). Ver meta.json."
           gh release upload "$TAG" labels.tar.gz out/labels/meta.json --clobber
