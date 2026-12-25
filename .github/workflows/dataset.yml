@@ -1,0 +1,38 @@
+name: dataset
+# Dataset da U-Net (Releases data-static-v1 + labels-v1) -> Release dataset-v1
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Tag da Release", default: "dataset-v1" }
+      max_tiles: { description: "Máximo de recortes de treino", default: "4000" }
+  workflow_run:
+    workflows: [labels, data-static]
+    types: [completed]
+permissions:
+  contents: write
+concurrency: { group: dataset, cancel-in-progress: false }
+jobs:
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Baixar dados e rótulos
+        run: |
+          mkdir -p out/static out/labels
+          gh release download data-static-v1 -p static.tar.gz -D out
+          gh release download labels-v1 -p labels.tar.gz -D out
+          tar -xzf out/static.tar.gz -C out/static && tar -xzf out/labels.tar.gz -C out/labels
+          rm out/*.tar.gz
+      - run: python pipeline/dataset.py --static out/static --labels out/labels --out out/dataset --max-tiles "${{ inputs.max_tiles || '4000' }}"
+      - name: Publicar na Release
+        run: |
+          TAG="${{ inputs.tag || 'dataset-v1' }}"
+          cat out/dataset/meta.json
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" -t "$TAG" -n "Dataset da U-Net do StarTreco (recortes 128x128, alvo gsw_episodic). Ver meta.json e norm.json."
+          gh release upload "$TAG" out/dataset/*.npz out/dataset/norm.json out/dataset/meta.json out/dataset/tiles.json --clobber
