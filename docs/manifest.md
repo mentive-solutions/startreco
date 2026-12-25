@@ -10,13 +10,16 @@ workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/late
   "provisional": false,
   "bounds": [-74.0, -34.0, -34.0, 5.5],
   "days": [
-    {"date": "2026-12-25", "image": "2026-12-25.png", "summary": "2026-12-25.json"}
+    {"date": "2026-12-25", "image": "2026-12-25.png", "summary": "2026-12-25.json",
+     "parts": [{"image": "2026-12-25_00.png", "bounds": [-74.0, -14.25, -54.0, 5.5]}]}
   ]
 }
 ```
 
 - `bounds`: oeste, sul, leste, norte da imagem (EPSG:4326, mesma grade de 30" do pipeline).
 - `image`: PNG RGBA, transparente onde não há ameaça; cores: baixa `#fde68a`, média `#f59e0b`, alta `#b91c1c`.
+- `parts` (opcional): a mesma imagem em 2×2 partes, cada uma com seus `bounds`; o site usa as partes
+  quando existem, porque muitos celulares não aceitam texturas acima de 4096 px (a grade tem 4800 × 4740).
 - `summary` (opcional): `{ "estados": {"RS": {"area_km2": 120.5, "frac": 0.0004}}, "municipios": {"4314902": {...}} }`.
 - `provisional: true` quando a camada vem só da física, sem a U-Net treinada.
 

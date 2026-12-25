@@ -188,6 +188,22 @@ def to_png(cls, path):
     Image.fromarray(rgba, "RGBA").save(path, optimize=True)
 
 
+def to_png_parts(cls, prefix, grid=GRID, n=2):
+    """Mesma imagem em n×n partes (cada uma < 4096 px, limite de textura de muitos celulares).
+    Devolve [{image, bounds}] com bounds = [oeste, sul, leste, norte]."""
+    H, W = cls.shape
+    rs = np.linspace(0, H, n + 1).astype(int); cs = np.linspace(0, W, n + 1).astype(int)
+    parts = []
+    for a in range(n):
+        for b in range(n):
+            name = f"{prefix}_{a}{b}.png"
+            to_png(cls[rs[a]:rs[a + 1], cs[b]:cs[b + 1]], name)
+            parts.append(dict(image=os.path.basename(name),
+                              bounds=[grid.west + cs[b] * grid.res, grid.north - rs[a + 1] * grid.res,
+                                      grid.west + cs[b + 1] * grid.res, grid.north - rs[a] * grid.res]))
+    return parts
+
+
 # ---------- dia a dia ----------
 def run_days(dates, rain_fine_fn, ndays, prob, cn, ph, area_km2):
     """Gera (data, classe, profundidade) por dia. rain_fine_fn(d) -> chuva do dia d na grade fina."""
@@ -239,11 +255,12 @@ def main():
     days = []
     for date, cls, depth in run_days(dates, fine, len(dates), prob, cn, ph, area):
         to_png(cls, f"{a.out}/{date}.png")
+        parts = to_png_parts(cls, f"{a.out}/{date}")
         summ = summarize(cls, area, regions)
         summ["brasil"] = dict(area_km2=round(float((area * (cls > 0)).sum()), 2),
                               chuva_max_mm=round(float(rain[:, dates.index(date)].max()), 1))
         json.dump(summ, open(f"{a.out}/{date}.json", "w"), ensure_ascii=False)
-        days.append(dict(date=date, image=f"{date}.png", summary=f"{date}.json"))
+        days.append(dict(date=date, image=f"{date}.png", parts=parts, summary=f"{date}.json"))
         log.info("%s: %.1f km² com ameaça", date, summ["brasil"]["area_km2"])
     w, s, e, n = GRID.bounds[0], GRID.bounds[1], GRID.bounds[2], GRID.bounds[3]
     manifest = dict(generated_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

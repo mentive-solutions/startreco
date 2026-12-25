@@ -44,3 +44,11 @@ def test_png_colors(tmp_path):
     p = tmp_path / "x.png"; fc.to_png(cls, p)
     im = np.array(Image.open(p))
     assert im[0, 0, 3] == 0 and tuple(im[1, 1, :3]) == (0xb9, 0x1c, 0x1c)
+
+
+def test_png_parts_cover_grid(tmp_path):
+    cls = np.zeros((10, 12), np.uint8)
+    g = fc.GRID.__class__(west=-50.0, north=-20.0, width=12, height=10)
+    parts = fc.to_png_parts(cls, str(tmp_path / "d"), grid=g)
+    assert len(parts) == 4 and parts[0]["bounds"][0] == -50.0 and parts[0]["bounds"][3] == -20.0
+    assert abs(parts[-1]["bounds"][2] - (-50.0 + 12 * g.res)) < 1e-9

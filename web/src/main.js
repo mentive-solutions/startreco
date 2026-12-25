@@ -5,6 +5,8 @@ import './style.css';
 const BRASIL = [[-75, -35], [-32, 6.5]];
 const IBGE = 'https://servicodados.ibge.gov.br/api';
 const MANIFEST_URL = './forecast/latest/manifest.json';
+// PNG transparente de 1×1, para criar as camadas antes da primeira imagem.
+const VAZIO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 const estado = { regioes: new Map(), chuva: null, manifest: null, dia: 0 };
 
@@ -126,29 +128,58 @@ async function carregarManifest() {
     $('legenda').hidden = false;
   } catch (e) {
     estado.manifest = null;
-    $('camada-info').textContent = 'A camada de inundação ainda não foi gerada. Por enquanto o mapa mostra só a chuva prevista.';
+    $('camada-info').textContent = 'A camada de inundação ainda não foi gerada. Por enquanto o painel mostra só a chuva prevista.';
+    $('legenda').hidden = true;
   }
 }
+
+// Duas camadas (A e B) para a troca suave: a nova aparece por cima e a antiga some.
+const FADE_MS = 350;
+let buffer = 0; // 0 = A visível, 1 = B visível
+const pecas = (dia, m) => (dia.parts && dia.parts.length
+  ? dia.parts
+  : [{ image: dia.image, bounds: m.bounds }]);
+const cantos = ([w, s, e, n]) => [[w, n], [e, n], [e, s], [w, s]];
+const idCamada = (b, k) => `inundacao-${b ? 'b' : 'a'}-${k}`;
+
+function garantirCamadas(n) {
+  const antes = mapa.getLayer('regiao-linha') ? 'regiao-linha' : undefined;
+  for (const b of [0, 1]) {
+    for (let k = 0; k < n; k++) {
+      const id = idCamada(b, k);
+      if (mapa.getSource(id)) continue;
+      mapa.addSource(id, { type: 'image', url: VAZIO, coordinates: cantos(estado.manifest.bounds) });
+      mapa.addLayer({
+        id, type: 'raster', source: id,
+        paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: FADE_MS, delay: 0 }, 'raster-resampling': 'nearest', 'raster-fade-duration': 0 },
+      }, antes);
+    }
+  }
+}
+
+function camadasDo(b) { return (mapa.getStyle().layers || []).filter((l) => l.id.startsWith(`inundacao-${b ? 'b' : 'a'}-`)).map((l) => l.id); }
 
 function mostrarCamada() {
   const m = estado.manifest;
   if (!m || !mapa.isStyleLoaded()) return;
   const alvo = isoDia(dataDoDia(estado.dia));
   const dia = m.days.find((d) => d.date === alvo);
-  if (!dia) { $('camada-info').textContent = `Sem camada de inundação para ${alvo}.`; setVisivel(false); return; }
-  const [w, s, e, n] = m.bounds;
-  const coords = [[w, n], [e, n], [e, s], [w, s]];
-  const url = `./forecast/latest/${dia.image}`;
-  if (mapa.getSource('inundacao')) mapa.getSource('inundacao').updateImage({ url, coordinates: coords });
-  else {
-    mapa.addSource('inundacao', { type: 'image', url, coordinates: coords });
-    mapa.addLayer({ id: 'inundacao', type: 'raster', source: 'inundacao', paint: { 'raster-opacity': 0.8, 'raster-resampling': 'nearest' } }, mapa.getLayer('regiao-linha') ? 'regiao-linha' : undefined);
-  }
-  setVisivel(true);
+  if (!dia) { $('camada-info').textContent = `Ainda não há camada de inundação para ${fmtDia(dataDoDia(estado.dia))}.`; setVisivel(false); return; }
+  const ps = pecas(dia, m);
+  garantirCamadas(ps.length);
+  const novo = 1 - buffer;
+  ps.forEach((p, k) => mapa.getSource(idCamada(novo, k)).updateImage({ url: `./forecast/latest/${p.image}`, coordinates: cantos(p.bounds) }));
+  camadasDo(novo).forEach((id) => mapa.setPaintProperty(id, 'raster-opacity', 0.8));
+  camadasDo(buffer).forEach((id) => mapa.setPaintProperty(id, 'raster-opacity', 0));
+  buffer = novo;
   const gerado = new Date(m.generated_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-  $('camada-info').textContent = `Camada gerada em ${gerado} · modelo ${m.model_version}${m.provisional ? ' (provisório)' : ''}`;
+  $('camada-info').textContent = `Atualizada em ${gerado} · modelo ${m.model_version}`;
+  $('provisorio').hidden = !m.provisional;
 }
-function setVisivel(v) { if (mapa.getLayer('inundacao')) mapa.setLayoutProperty('inundacao', 'visibility', v ? 'visible' : 'none'); }
+function setVisivel(v) {
+  if (!estado.manifest) return;
+  if (!v) [0, 1].forEach((b) => camadasDo(b).forEach((id) => mapa.setPaintProperty(id, 'raster-opacity', 0)));
+}
 
 function atualizar() {
   const d = dataDoDia(estado.dia);

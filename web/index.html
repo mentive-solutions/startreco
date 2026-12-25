@@ -26,6 +26,7 @@
       <div id="regiao-info" class="regiao-info">Escolha uma região para ver a chuva prevista.</div>
       <canvas id="grafico" width="360" height="110" aria-label="Chuva prevista por dia"></canvas>
       <div id="camada-info" class="camada-info"></div>
+      <p id="provisorio" class="provisorio" hidden>Camada provisória: feita só com o relevo e a camada física, sem o modelo treinado.</p>
       <div class="legenda" id="legenda" hidden>
         <span><i style="background:#fde68a"></i>baixa</span>
         <span><i style="background:#f59e0b"></i>média</span>
@@ -34,7 +35,8 @@
       </div>
       <p class="aviso">Protótipo em teste. Não substitui os alertas da Defesa Civil.</p>
       <details class="creditos"><summary>Fontes e créditos</summary>
-        <p>Chuva prevista: Open-Meteo. Limites: IBGE. Mapa base: © colaboradores do OpenStreetMap. Relevo: Copernicus DEM (ESA). Cobertura da terra: ESA WorldCover. Solo: ISRIC SoilGrids. Mapas de ameaça para treino: JRC (Comissão Europeia). Chuva histórica: CHIRPS (UCSB).</p>
+        <p>Chuva prevista: Open-Meteo. Limites: IBGE. Mapa base: © colaboradores do OpenStreetMap. Relevo: Copernicus DEM (ESA). Cobertura da terra: ESA WorldCover. Solo: ISRIC SoilGrids. Água observada para treino: JRC Global Surface Water (Comissão Europeia). Bacias: HydroSHEDS / HydroBASINS (WWF). Validação: Copernicus Emergency Management Service e Sentinel.</p>
+        <p>A cor mostra áreas onde a chuva prevista pode levar a água além de 30 cm, combinando a suscetibilidade aprendida pela U-Net com a camada física (relevo, diques e volume de chuva da bacia).</p>
       </details>
     </section>
   </main>

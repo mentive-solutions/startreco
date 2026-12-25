@@ -19,6 +19,7 @@ main { position:relative; flex:1; min-height:0; }
 .legenda small { color:var(--suave); }
 .aviso { margin:8px 0 0; font-size:.8rem; color:#92400e; }
 .creditos { font-size:.75rem; color:var(--suave); margin-top:4px; }
+.provisorio { margin:4px 0 0; font-size:.8rem; color:#b45309; font-weight:600; }
 .camada-info { font-size:.8rem; color:var(--suave); margin-top:6px; }
 .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
 @media (max-width: 600px) { .painel { bottom:12px; padding:10px; } #grafico { height:80px; } }
