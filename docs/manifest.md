@@ -19,3 +19,12 @@ workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/late
 - `image`: PNG RGBA, transparente onde não há ameaça; cores: baixa `#fde68a`, média `#f59e0b`, alta `#b91c1c`.
 - `summary` (opcional): `{ "estados": {"RS": {"area_km2": 120.5, "frac": 0.0004}}, "municipios": {"4314902": {...}} }`.
 - `provisional: true` quando a camada vem só da física, sem a U-Net treinada.
+
+## Como é gerado (`pipeline/forecast.py`, workflow `forecast`, cron 09h UTC)
+
+1. Chuva diária do Open-Meteo em pontos de 0,5° com terra (~4800 pontos, lotes de 200), interpolada para 30".
+2. Chuva acumulada em 5 dias -> escoamento SCS (curva-número por cobertura e `soil_hsg`, tabela TR-55).
+3. Volume por trecho = 25% do escoamento sobre a bacia a montante (`STORE_FRAC`, a calibrar na validação);
+   nível e profundidade pela camada física (`physics-v1`: barreira e trechos pré-calculados).
+4. Classe = suscetibilidade da U-Net (>= 0,3 / 0,5 / 0,7) onde a lâmina passa de 30 cm.
+5. `forecast.tar.gz` na Release `forecast-latest`; o workflow `pages` junta ao site.

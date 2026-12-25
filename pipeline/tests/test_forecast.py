@@ -1,0 +1,46 @@
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import numpy as np
+import forecast as fc
+
+
+def test_scs_runoff_monotonic_and_zero_below_ia():
+    cn = np.full(5, 80.0)
+    q = fc.scs_runoff(np.array([0, 5, 20, 60, 150.0]), cn)
+    assert q[0] == 0 and q[1] == 0 and np.all(np.diff(q[1:]) > 0) and q[-1] < 150
+
+
+def test_curve_number_weights():
+    hsg = np.array([[1.0, 4.0]])
+    cn = fc.curve_number({"tree": np.array([[1.0, 0.0]]), "built": np.array([[0.0, 1.0]])}, hsg)
+    assert cn[0, 0] == 30 and cn[0, 1] == 92
+
+
+def test_to_fine_shape_and_fill():
+    pts = [(0, 0, 0, 0, ), (1, 1, 0, 0)]
+    out = fc.to_fine([10.0, 20.0], pts, 2, 2, (120, 120), step=0.5, grid=fc.GRID)
+    assert out.shape == (120, 120) and np.isfinite(out).all() and 10 <= out.min() and out.max() <= 20
+
+
+def test_run_days_floods_more_with_more_rain():
+    h = w = 60
+    hand = np.tile(np.abs(np.arange(w) - 30).astype(np.float32) * 0.2, (h, 1))
+    log_acc = np.full((h, w), -1.0, np.float32); log_acc[:, 30] = 4.0
+    from startreco import physics
+    src = physics.river_sources(log_acc)
+    B, R = physics.barrier_height(hand, src)
+    ph = dict(B=B, R=R, src=src.astype(np.uint8), up_km2=np.power(10, log_acc).astype(np.float32))
+    area = np.full((h, w), 0.8, np.float32)
+    cn = np.full((h, w), 85.0, np.float32)
+    prob = np.full((h, w), 0.9, np.float32)
+    rains = [np.zeros((h, w), np.float32), np.full((h, w), 200.0, np.float32)]
+    res = list(fc.run_days(["d0", "d1"], lambda d: rains[d], 2, prob, cn, ph, area))
+    assert (res[0][1] > 0).sum() <= (res[1][1] > 0).sum() and (res[1][1] > 0).sum() > 0
+
+
+def test_png_colors(tmp_path):
+    from PIL import Image
+    cls = np.array([[0, 1], [2, 3]], np.uint8)
+    p = tmp_path / "x.png"; fc.to_png(cls, p)
+    im = np.array(Image.open(p))
+    assert im[0, 0, 3] == 0 and tuple(im[1, 1, :3]) == (0xb9, 0x1c, 0x1c)

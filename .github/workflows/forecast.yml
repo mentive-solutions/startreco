@@ -1,0 +1,50 @@
+name: forecast
+# Previsão diária: chuva do Open-Meteo -> U-Net + camada física -> Release forecast-latest (o pages publica)
+on:
+  schedule:
+    - cron: "0 9 * * *"   # 06h de Brasília
+  workflow_dispatch:
+    inputs:
+      days: { description: "Dias de previsão", default: "16" }
+permissions:
+  contents: write
+concurrency: { group: forecast, cancel-in-progress: false }
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt onnxruntime
+      - name: Baixar dados estáticos
+        run: |
+          mkdir -p out/static
+          gh release download data-static-v1 -p static.tar.gz -D out
+          tar -xzf out/static.tar.gz -C out/static && rm out/static.tar.gz
+      - name: Camada física estática (Release physics-v1; calcula e publica se faltar)
+        run: |
+          mkdir -p out/physics
+          if ! gh release download physics-v1 -D out/physics; then
+            python pipeline/physics_static.py --static out/static --out out/physics
+            gh release create physics-v1 -t physics-v1 -n "Barreira e trechos da camada física do StarTreco (grade de 30\")." out/physics/physics.npz out/physics/meta.json
+          fi
+      - name: Modelo mais recente (Release model-*), se houver
+        run: |
+          mkdir -p out/model
+          TAG=$(gh release list --limit 50 --json tagName,createdAt -q '[.[] | select(.tagName | startswith("model-"))] | sort_by(.createdAt) | last | .tagName // ""')
+          if [ -n "$TAG" ]; then
+            echo "Modelo: $TAG"
+            gh release download "$TAG" -p model.onnx -p norm.json -p metrics.json -D out/model
+          else
+            echo "Sem modelo: previsão provisória só com a física e o HAND."
+          fi
+      - run: python pipeline/forecast.py --static out/static --physics out/physics --model out/model --out out/forecast --days "${{ inputs.days || '16' }}"
+      - name: Publicar na Release forecast-latest
+        run: |
+          cat out/forecast/manifest.json
+          tar -czf forecast.tar.gz -C out/forecast .
+          gh release view forecast-latest >/dev/null 2>&1 || gh release create forecast-latest -t forecast-latest -n "Última previsão diária do StarTreco (protótipo). Publicada no site pelo workflow pages."
+          gh release upload forecast-latest forecast.tar.gz --clobber
