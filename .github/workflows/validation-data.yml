@@ -1,0 +1,26 @@
+name: validation-data
+# Manchas observadas do Copernicus EMS (EMSR720 + um evento fora do RS) e chuva observada -> Release validation-v1
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Tag da Release", default: "validation-v1" }
+      second: { description: "Código EMSR do segundo evento (vazio = escolher pela API do CEMS)", default: "" }
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: python pipeline/validation_data.py --out out/validation ${{ inputs.second && format('--second {0}', inputs.second) || '' }}
+      - name: Publicar na Release
+        run: |
+          TAG="${{ inputs.tag || 'validation-v1' }}"
+          tar -czf validation.tar.gz -C out/validation .
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" -t "$TAG" -n "Validação do StarTreco: manchas observadas do Copernicus EMS e chuva observada. Ver meta.json e docs/validacao.md."
+          gh release upload "$TAG" validation.tar.gz out/validation/meta.json --clobber
