@@ -1,0 +1,38 @@
+name: train
+# Treino da U-Net (CPU) com a Release dataset-v1 -> Release model-v1 (.onnx, .pt, metrics.json, norm.json)
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Tag da Release do modelo", default: "model-v1" }
+      dataset: { description: "Tag da Release do dataset", default: "dataset-v1" }
+      epochs: { description: "Épocas", default: "40" }
+      hours: { description: "Limite de horas do treino", default: "5" }
+  workflow_run:
+    workflows: [dataset]
+    types: [completed]
+permissions:
+  contents: write
+concurrency: { group: train, cancel-in-progress: false }
+jobs:
+  train:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt -r requirements-train.txt
+      - name: Baixar o dataset
+        run: |
+          mkdir -p out/dataset
+          gh release download "${{ inputs.dataset || 'dataset-v1' }}" -D out/dataset
+      - run: python pipeline/train.py --data out/dataset --out out/model --epochs "${{ inputs.epochs || '40' }}" --hours "${{ inputs.hours || '5' }}"
+      - name: Publicar na Release
+        run: |
+          TAG="${{ inputs.tag || 'model-v1' }}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" -t "$TAG" -n "U-Net do StarTreco (suscetibilidade estática, alvo gsw_episodic). Métricas em metrics.json."
+          gh release upload "$TAG" out/model/model.onnx out/model/model.pt out/model/metrics.json out/model/norm.json --clobber
+      - uses: actions/upload-artifact@v4
+        with: { name: model, path: out/model }
