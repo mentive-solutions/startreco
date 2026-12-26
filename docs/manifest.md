@@ -33,6 +33,6 @@ workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/late
 1. Chuva diária do Open-Meteo em pontos de 0,5° com terra (~4800 pontos, lotes de 200), interpolada para 30".
 2. Chuva acumulada em 5 dias -> escoamento SCS (curva-número por cobertura e `soil_hsg`, tabela TR-55).
 3. Volume por trecho = 25% do escoamento sobre a bacia a montante (`STORE_FRAC`, a calibrar na validação);
-   nível e profundidade pela camada física (`physics-v1`: barreira e trechos pré-calculados).
+   nível e profundidade pela camada física (`physics-v2`: barreira e trechos de 0,25° pré-calculados).
 4. Classe = suscetibilidade da U-Net (>= 0,3 / 0,5 / 0,7) onde a lâmina passa de 30 cm.
 5. `forecast.tar.gz` na Release `forecast-latest`; o workflow `pages` junta ao site.

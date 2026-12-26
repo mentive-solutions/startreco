@@ -46,3 +46,10 @@ def test_pick_second_skips_rs(monkeypatch):
             "EMSR901": dict(code="EMSR901", aois=[dict(extent="POLYGON((-43.5 -21.8, -43.2 -21.8, -43.2 -21.6, -43.5 -21.6, -43.5 -21.8))")])}
     monkeypatch.setattr(vd, "activation", lambda c: dets[c])
     assert vd.pick_second(acts)["code"] == "EMSR901"
+
+
+def test_classify_aoi_only_area_of_interest():
+    import validation_data as vd
+    assert vd.classify("EMSR720_AOI03_DEL_PRODUCT_observedEventA_v1.shp") == "obs"
+    assert vd.classify("EMSR720_AOI03_DEL_PRODUCT_areaOfInterestA_v1.shp") == "aoi"
+    assert vd.classify("EMSR720_AOI03_DEL_PRODUCT_builtUpA_v1.shp") is None

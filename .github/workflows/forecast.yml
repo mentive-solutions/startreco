@@ -24,12 +24,12 @@ jobs:
           mkdir -p out/static
           gh release download data-static-v1 -p static.tar.gz -D out
           tar -xzf out/static.tar.gz -C out/static && rm out/static.tar.gz
-      - name: Camada física estática (Release physics-v1; calcula e publica se faltar)
+      - name: Camada física estática (Release physics-v2, trechos de 0,25°; calcula e publica se faltar)
         run: |
           mkdir -p out/physics
-          if ! gh release download physics-v1 -D out/physics; then
+          if ! gh release download physics-v2 -D out/physics; then
             python pipeline/physics_static.py --static out/static --out out/physics
-            gh release create physics-v1 -t physics-v1 -n "Barreira e trechos da camada física do StarTreco (grade de 30\")." out/physics/physics.npz out/physics/meta.json
+            gh release create physics-v2 -t physics-v2 -n "Barreira e trechos (0,25°) da camada física do StarTreco (grade de 30\")." out/physics/physics.npz out/physics/meta.json
           fi
       - name: Modelo mais recente (Release model-*), se houver
         run: |

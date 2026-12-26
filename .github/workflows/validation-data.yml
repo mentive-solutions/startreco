@@ -3,7 +3,7 @@ name: validation-data
 on:
   workflow_dispatch:
     inputs:
-      tag: { description: "Tag da Release", default: "validation-v1" }
+      tag: { description: "Tag da Release", default: "validation-v2" }
       second: { description: "Código EMSR do segundo evento (vazio = escolher pela API do CEMS)", default: "" }
 permissions:
   contents: write
@@ -20,7 +20,7 @@ jobs:
       - run: python pipeline/validation_data.py --out out/validation ${{ inputs.second && format('--second {0}', inputs.second) || '' }}
       - name: Publicar na Release
         run: |
-          TAG="${{ inputs.tag || 'validation-v1' }}"
+          TAG="${{ inputs.tag || 'validation-v2' }}"
           tar -czf validation.tar.gz -C out/validation .
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" -t "$TAG" -n "Validação do StarTreco: manchas observadas do Copernicus EMS e chuva observada. Ver meta.json e docs/validacao.md."
           gh release upload "$TAG" validation.tar.gz out/validation/meta.json --clobber

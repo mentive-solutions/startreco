@@ -58,3 +58,12 @@ def test_apply_respects_physics():
     cls, depth = physics.apply(prob, B, reach, {1: 2.0})
     assert cls[:, 36:40].max() == 0, "atrás do dique não inunda com nível de 2 m"
     assert cls[:, 29:31].min() == 3
+
+
+def test_segment_labels_split_network():
+    import numpy as np
+    from startreco import physics
+    src = np.zeros((10, 40), bool); src[5, :] = True
+    one = physics.segment_labels(src)
+    seg = physics.segment_labels(src, seg_px=10)
+    assert len(np.unique(one[one > 0])) == 1 and len(np.unique(seg[seg > 0])) == 4 and (seg[~src] == 0).all()

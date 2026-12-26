@@ -22,9 +22,10 @@ log = logging.getLogger("validation_data")
 CEMS = "https://rapidmapping.emergency.copernicus.eu/backend/dashboard-api"
 ARCHIVE = "https://archive-api.open-meteo.com/v1/archive"
 RS_BOX = (-57.7, -33.8, -49.6, -27.0)  # caixa do Rio Grande do Sul (W S E N)
+PORTO_ALEGRE = (-51.23, -30.03)  # lon, lat
 EVENTS = {"EMSR720": dict(rain=("2024-04-15", "2024-05-10"), place="Rio Grande do Sul (Porto Alegre, Canoas, Eldorado do Sul)")}
 OBS_KEYS = ("observedevent", "floodtrace", "flood_extent", "floodextent")
-AOI_KEYS = ("areaofinterest", "aoi")
+AOI_KEYS = ("areaofinterest",)  # "aoi" sozinho casava com toda camada (EMSR720_AOI03_..._builtUpA)
 
 
 def get_json(url, params=None, tries=4):
@@ -203,11 +204,15 @@ def build_event(det, out, rain_window=None):
             log.warning("%s: falhou %s (%s)", code, url, e)
     if not obs:
         raise RuntimeError(f"{code}: nenhuma camada de mancha observada nos produtos")
-    box = geom_bounds(aoi or obs)
+    # caixa = AOIs e manchas juntas: só as AOIs cortava manchas de fora delas (validation-v1 perdeu Porto Alegre)
+    b1 = geom_bounds(obs); b0 = geom_bounds(aoi) if aoi else b1
+    box = (min(b0[0], b1[0]), min(b0[1], b1[1]), max(b0[2], b1[2]), max(b0[3], b1[3]))
     g, win = subgrid(box)
     o = frac_raster(obs, g); m = (frac_raster(aoi, g) > 0) if aoi else np.ones_like(o, bool)
     io.save(f"{out}/obs_{code}.tif", o, grid=g); io.save(f"{out}/aoi_{code}.tif", m.astype(np.uint8), grid=g)
+    pa = PORTO_ALEGRE
     info = dict(code=code, name=det.get("name"), event_time=det.get("eventTime"), n_products=len(zips),
+                contains_porto_alegre=bool(box[0] <= pa[0] <= box[2] and box[1] <= pa[1] <= box[3]),
                 n_obs_polygons=len(obs), bbox=[round(v, 4) for v in box], window=list(win),
                 flooded_km2_aprox=float((o * 0.86 * 0.86).sum().round(1)))
     if not rain_window:

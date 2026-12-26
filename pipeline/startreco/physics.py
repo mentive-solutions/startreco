@@ -85,9 +85,24 @@ def river_sources(log_acc, water=None, min_km2=500.0, min_lake_km2=5.0, px_km2=0
     return keep[lab]
 
 
-def barrier_height(hand, src):
+def segment_labels(src, seg_px=None):
+    """Rótulo de trecho dos pixels de rio. Sem seg_px: um trecho por rede conectada (no Brasil, a rede
+    inteira vira quase um trecho só). Com seg_px: a rede é cortada em blocos de seg_px × seg_px pixels."""
+    lab, n = ndi.label(src, structure=np.ones((3, 3)))
+    if not seg_px or n == 0:
+        return lab
+    H, W = src.shape
+    nb = (W + seg_px - 1) // seg_px
+    blk = (np.arange(H)[:, None] // seg_px) * nb + (np.arange(W)[None, :] // seg_px)
+    key = np.where(lab > 0, lab.astype(np.int64) * (blk.max() + 1) + blk, 0)
+    u, inv = np.unique(key.ravel(), return_inverse=True)
+    out = inv.reshape(H, W).astype(np.int32)  # 0 continua 0 (key 0 é o menor)
+    return out if u[0] == 0 else out + 1
+
+
+def barrier_height(hand, src, seg_px=None):
     """B (m acima do rio de origem) e o rótulo do trecho de origem de cada pixel."""
-    lab, _ = ndi.label(src, structure=np.ones((3, 3)))
+    lab = segment_labels(src, seg_px)
     rel = np.where(np.isfinite(hand), hand, np.nan).astype(np.float32)
     B, R = _barrier(rel, src.astype(np.bool_), lab.astype(np.int32))
     B[~np.isfinite(hand)] = np.nan
