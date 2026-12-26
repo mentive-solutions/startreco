@@ -1,12 +1,14 @@
 name: train
-# Treino da U-Net (CPU) com a Release dataset-v1 -> Release model-v1 (.onnx, .pt, metrics.json, norm.json)
+# Treino da U-Net (CPU) com a Release dataset-v1 -> Release model-v2 (.onnx, .pt, metrics.json, norm.json)
 on:
   workflow_dispatch:
     inputs:
-      tag: { description: "Tag da Release do modelo", default: "model-v1" }
+      tag: { description: "Tag da Release do modelo", default: "model-v2" }
       dataset: { description: "Tag da Release do dataset", default: "dataset-v1" }
       epochs: { description: "Épocas", default: "40" }
       hours: { description: "Limite de horas do treino", default: "5" }
+      version: { description: "Versão gravada no metrics.json", default: "unet-v2" }
+      extra: { description: "Opções do train.py (v2: alvo binário, peso 3 nos positivos, escolha por IoU)", default: "--binary --pos-weight 3 --select iou" }
   workflow_run:
     workflows: [dataset]
     types: [completed]
@@ -28,10 +30,10 @@ jobs:
         run: |
           mkdir -p out/dataset
           gh release download "${{ inputs.dataset || 'dataset-v1' }}" -D out/dataset
-      - run: python pipeline/train.py --data out/dataset --out out/model --epochs "${{ inputs.epochs || '40' }}" --hours "${{ inputs.hours || '5' }}"
+      - run: python pipeline/train.py --data out/dataset --out out/model --epochs "${{ inputs.epochs || '40' }}" --hours "${{ inputs.hours || '5' }}" --version "${{ inputs.version || 'unet-v2' }}" ${{ inputs.extra || '--binary --pos-weight 3 --select iou' }}
       - name: Publicar na Release
         run: |
-          TAG="${{ inputs.tag || 'model-v1' }}"
+          TAG="${{ inputs.tag || 'model-v2' }}"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" -t "$TAG" -n "U-Net do StarTreco (suscetibilidade estática, alvo gsw_episodic). Métricas em metrics.json."
           gh release upload "$TAG" out/model/model.onnx out/model/model.pt out/model/metrics.json out/model/norm.json --clobber
       - uses: actions/upload-artifact@v4

@@ -1,8 +1,10 @@
 """Treina a U-Net do StarTreco no dataset (Release dataset-v1) e exporta para ONNX.
 
-Perda: BCE com alvo suave (gsw_episodic, 0 a 1) + Dice, só nos pixels da máscara. AdamW, semente fixa,
-parada antecipada pela perda de validação e limite de tempo. Métricas na validação e no Guaíba:
-IoU (limiar 0,5 na predição e alvo > 0,05), AUC e acerto em área construída (lc_built > 0,1).
+Perda: BCE + Dice, só nos pixels da máscara. v1: alvo suave (gsw_episodic, 0 a 1), parada pela perda de
+validação, limiar 0,5. v2 (--binary --pos-weight 3 --select iou): alvo binário (gsw_episodic > 0,05), peso 3
+nos positivos, escolha da época e do limiar pelo melhor IoU de validação (limiar gravado em metrics.json
+"threshold" e usado pela previsão). AdamW, semente fixa, limite de tempo. Métricas na validação e no Guaíba:
+IoU (alvo > 0,05), AUC e acerto em área construída (lc_built > 0,1).
 
 Uso: python pipeline/train.py --data out/dataset --out out/model [--epochs 40] [--hours 5]
 Saída: model.pt, model.onnx (opset 17, conferido com onnxruntime), metrics.json, norm.json.
@@ -16,6 +18,7 @@ from model import UNet, n_params
 
 log = logging.getLogger("train")
 POS_THR = 0.05
+THRESHOLDS = np.round(np.arange(0.05, 0.96, 0.05), 2)
 
 
 def set_seed(s):
@@ -29,8 +32,11 @@ def load_split(path):
         torch.from_numpy(d["m"].astype(np.float32))
 
 
-def loss_fn(logit, y, m, w_dice=1.0):
-    bce = nn.functional.binary_cross_entropy_with_logits(logit, y, reduction="none")
+def loss_fn(logit, y, m, w_dice=1.0, pos_weight=1.0, binary=False):
+    if binary:
+        y = (y > POS_THR).float()
+    pw = torch.tensor(pos_weight) if pos_weight != 1.0 else None
+    bce = nn.functional.binary_cross_entropy_with_logits(logit, y, reduction="none", pos_weight=pw)
     bce = (bce * m).sum() / m.sum().clamp(min=1)
     p = torch.sigmoid(logit) * m
     t = y * m
@@ -49,8 +55,12 @@ def auc(score, label):
 
 
 @torch.no_grad()
-def evaluate(model, X, Y, M, built_idx=None, built_ch=None, bs=32, max_px=2_000_000, seed=0):
+def evaluate(model, X, Y, M, built_idx=None, built_ch=None, bs=32, max_px=2_000_000, seed=0, thr=0.5,
+             loss_kw=None):
     model.eval()
+    loss_kw = loss_kw or {}
+    thrs = THRESHOLDS
+    it = np.zeros(len(thrs)); un = np.zeros(len(thrs))
     inter = union = 0.0; tot_loss = 0.0; n = 0
     bi = bu = 0.0
     sc, lb = [], []
@@ -58,9 +68,12 @@ def evaluate(model, X, Y, M, built_idx=None, built_ch=None, bs=32, max_px=2_000_
     for k in range(0, len(X), bs):
         x, y, m = X[k:k + bs], Y[k:k + bs], M[k:k + bs]
         lo = model(x)
-        tot_loss += float(loss_fn(lo, y, m)) * len(x); n += len(x)
+        tot_loss += float(loss_fn(lo, y, m, **loss_kw)) * len(x); n += len(x)
         p = torch.sigmoid(lo)
-        pr = (p > 0.5) & (m > 0); gt = (y > POS_THR) & (m > 0)
+        pr = (p > thr) & (m > 0); gt = (y > POS_THR) & (m > 0)
+        for j, t in enumerate(thrs):
+            q = (p > t) & (m > 0)
+            it[j] += float((q & gt).sum()); un[j] += float((q | gt).sum())
         inter += float((pr & gt).sum()); union += float((pr | gt).sum())
         if built_ch is not None:
             b = (x[:, built_ch:built_ch + 1] > built_idx) & (m > 0)
@@ -70,8 +83,11 @@ def evaluate(model, X, Y, M, built_idx=None, built_ch=None, bs=32, max_px=2_000_
     sc = np.concatenate(sc) if sc else np.zeros(0); lb = np.concatenate(lb) if lb else np.zeros(0, bool)
     if len(sc) > max_px:
         i = rng.choice(len(sc), max_px, replace=False); sc, lb = sc[i], lb[i]
+    ious = np.where(un > 0, it / np.maximum(un, 1), np.nan)
+    jb = int(np.nanargmax(ious)) if np.isfinite(ious).any() else 0
     return dict(loss=tot_loss / max(n, 1), iou=inter / union if union else float("nan"), auc=auc(sc, lb),
-                iou_built=bi / bu if bu else float("nan"), n=n)
+                iou_built=bi / bu if bu else float("nan"), n=n, thr=thr,
+                best_thr=float(thrs[jb]), best_thr_iou=float(ious[jb]))
 
 
 def augment(x, y, m):
@@ -97,7 +113,10 @@ def export_onnx(model, path, in_ch, size=128):
     return err
 
 
-def train(data, out, epochs=40, hours=5.0, bs=16, lr=2e-3, patience=6, seed=0, base=16, levels=4, threads=None):
+def train(data, out, epochs=40, hours=5.0, bs=16, lr=2e-3, patience=6, seed=0, base=16, levels=4, threads=None,
+          version="unet-v1", binary=False, pos_weight=1.0, w_dice=1.0, select="loss"):
+    """select: "loss" (perda de validação, v1) ou "iou" (melhor IoU de validação com limiar ajustado, v2)."""
+    loss_kw = dict(binary=binary, pos_weight=pos_weight, w_dice=w_dice)
     set_seed(seed)
     if threads:
         torch.set_num_threads(threads)
@@ -114,20 +133,21 @@ def train(data, out, epochs=40, hours=5.0, bs=16, lr=2e-3, patience=6, seed=0, b
     log.info("U-Net: %d parâmetros, %d recortes de treino, %d de validação", n_params(model), len(Xtr), len(Xva))
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(epochs, 1))
-    best, best_ep, wait, hist = float("inf"), -1, 0, []
+    best, best_ep, wait, hist, best_thr = float("inf"), -1, 0, [], 0.5
     t0 = time.time(); g = torch.Generator().manual_seed(seed)
     for ep in range(epochs):
         model.train(); perm = torch.randperm(len(Xtr), generator=g); tl = 0.0
         for k in range(0, len(Xtr), bs):
             i = perm[k:k + bs]
             x, y, m = augment(Xtr[i], Ytr[i], Mtr[i])
-            opt.zero_grad(); l = loss_fn(model(x), y, m); l.backward(); opt.step(); tl += float(l) * len(i)
+            opt.zero_grad(); l = loss_fn(model(x), y, m, **loss_kw); l.backward(); opt.step(); tl += float(l) * len(i)
         sched.step()
-        ev = evaluate(model, Xva, Yva, Mva, built_thr, built_ch)
+        ev = evaluate(model, Xva, Yva, Mva, built_thr, built_ch, loss_kw=loss_kw)
         hist.append(dict(epoch=ep, train_loss=tl / len(Xtr), **{f"val_{k}": v for k, v in ev.items()}))
         log.info("época %d: treino %.4f, val %.4f, IoU %.3f, AUC %.3f", ep, tl / len(Xtr), ev["loss"], ev["iou"], ev["auc"])
-        if ev["loss"] < best - 1e-4:
-            best, best_ep, wait = ev["loss"], ep, 0
+        score = ev["loss"] if select == "loss" else -ev["best_thr_iou"]
+        if score < best - 1e-4:
+            best, best_ep, wait, best_thr = score, ep, 0, ev["best_thr"]
             torch.save(model.state_dict(), os.path.join(out, "model.pt"))
         else:
             wait += 1
@@ -135,14 +155,16 @@ def train(data, out, epochs=40, hours=5.0, bs=16, lr=2e-3, patience=6, seed=0, b
             log.info("parando na época %d (%s)", ep, "paciência" if wait >= patience else "tempo")
             break
     model.load_state_dict(torch.load(os.path.join(out, "model.pt")))
-    metrics = dict(model_version="unet-v1", params=n_params(model), base=base, levels=levels, seed=seed,
+    thr = best_thr if select == "iou" else 0.5
+    metrics = dict(model_version=version, params=n_params(model), base=base, levels=levels, seed=seed,
                    best_epoch=best_ep, minutes=round((time.time() - t0) / 60, 1), channels=names,
-                   val=evaluate(model, Xva, Yva, Mva, built_thr, built_ch), history=hist)
+                   threshold=thr, loss=dict(binary=binary, pos_weight=pos_weight, w_dice=w_dice), select=select,
+                   val=evaluate(model, Xva, Yva, Mva, built_thr, built_ch, thr=thr, loss_kw=loss_kw), history=hist)
     gp = os.path.join(data, "guaiba.npz")
     if os.path.exists(gp):
         Xg, Yg, Mg = load_split(gp)
         if len(Xg):
-            metrics["guaiba"] = evaluate(model, Xg, Yg, Mg, built_thr, built_ch)
+            metrics["guaiba"] = evaluate(model, Xg, Yg, Mg, built_thr, built_ch, thr=thr, loss_kw=loss_kw)
     metrics["onnx_max_abs_err"] = export_onnx(model, os.path.join(out, "model.onnx"), Xtr.shape[1])
     with open(os.path.join(out, "metrics.json"), "w") as f:
         json.dump(metrics, f, indent=2)
@@ -159,9 +181,16 @@ def main():
     ap.add_argument("--bs", type=int, default=16)
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--version", default="unet-v1")
+    ap.add_argument("--binary", action="store_true", help="alvo binário (gsw_episodic > 0,05) em vez de suave")
+    ap.add_argument("--pos-weight", type=float, default=1.0)
+    ap.add_argument("--w-dice", type=float, default=1.0)
+    ap.add_argument("--select", choices=["loss", "iou"], default="loss")
+    ap.add_argument("--patience", type=int, default=6)
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    m = train(a.data, a.out, a.epochs, a.hours, a.bs, a.lr, seed=a.seed)
+    m = train(a.data, a.out, a.epochs, a.hours, a.bs, a.lr, patience=a.patience, seed=a.seed, version=a.version,
+              binary=a.binary, pos_weight=a.pos_weight, w_dice=a.w_dice, select=a.select)
     print(json.dumps({k: v for k, v in m.items() if k != "history"}, indent=2))
 
 

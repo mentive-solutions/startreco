@@ -32,3 +32,11 @@ def test_train_synthetic(tmp_path):
 def test_auc_basic():
     import train as tr
     assert tr.auc([0.1, 0.2, 0.8, 0.9], [0, 0, 1, 1]) == 1.0
+
+
+def test_loss_binary_and_pos_weight():
+    import torch
+    import train as tr
+    lo = torch.zeros(1, 1, 4, 4); y = torch.full((1, 1, 4, 4), 0.1); m = torch.ones(1, 1, 4, 4)
+    a = float(tr.loss_fn(lo, y, m)); b = float(tr.loss_fn(lo, y, m, binary=True, pos_weight=3.0))
+    assert b > a
