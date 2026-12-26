@@ -22,6 +22,11 @@ workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/late
   quando existem, porque muitos celulares não aceitam texturas acima de 4096 px (a grade tem 4800 × 4740).
 - `summary` (opcional): `{ "estados": {"RS": {"area_km2": 120.5, "frac": 0.0004}}, "municipios": {"4314902": {...}} }`.
 - `provisional: true` quando a camada vem só da física, sem a U-Net treinada.
+- `model` (com U-Net): `version`, `release` (tag `model-*` usada, gravada pelo workflow em `release.txt`),
+  `threshold` (limiar de decisão do `metrics.json`), `val_iou` e `guaiba_iou`.
+- `params.class_thresholds`: limiares de baixa, média e alta. Partem do `threshold` do modelo
+  (baixa = limiar; média e alta dividem o resto em terços). Sem `threshold` (unet-v1), 0,3 / 0,5 / 0,7.
+- O forecast confere se o `norm.json` e o `metrics.json` da Release têm os mesmos canais, na mesma ordem.
 
 ## Como é gerado (`pipeline/forecast.py`, workflow `forecast`, cron 09h UTC)
 

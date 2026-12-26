@@ -38,6 +38,7 @@ jobs:
           if [ -n "$TAG" ]; then
             echo "Modelo: $TAG"
             gh release download "$TAG" -p model.onnx -p norm.json -p metrics.json -D out/model
+            echo "$TAG" > out/model/release.txt
           else
             echo "Sem modelo: previsão provisória só com a física e o HAND."
           fi

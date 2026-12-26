@@ -52,3 +52,24 @@ def test_png_parts_cover_grid(tmp_path):
     parts = fc.to_png_parts(cls, str(tmp_path / "d"), grid=g)
     assert len(parts) == 4 and parts[0]["bounds"][0] == -50.0 and parts[0]["bounds"][3] == -20.0
     assert abs(parts[-1]["bounds"][2] - (-50.0 + 12 * g.res)) < 1e-9
+
+
+def test_class_thresholds_from_model_threshold():
+    lo, mid, hi = fc.class_thresholds(0.4)
+    assert lo == 0.4 and lo < mid < hi < 1
+
+
+def test_model_info_and_check_norm(tmp_path):
+    import json
+    d = tmp_path
+    json.dump({"channels": [{"name": "dem"}, {"name": "hand"}]}, open(d / "norm.json", "w"))
+    json.dump({"model_version": "unet-v2", "threshold": 0.35, "channels": ["dem", "hand"],
+               "val": {"iou": 0.4}}, open(d / "metrics.json", "w"))
+    (d / "release.txt").write_text("model-v2\n")
+    assert fc.check_norm(str(d)) == ["dem", "hand"]
+    info = fc.model_info(str(d))
+    assert info["release"] == "model-v2" and info["threshold"] == 0.35 and info["version"] == "unet-v2"
+    json.dump({"channels": ["hand", "dem"]}, open(d / "metrics.json", "w"))
+    import pytest
+    with pytest.raises(SystemExit):
+        fc.check_norm(str(d))

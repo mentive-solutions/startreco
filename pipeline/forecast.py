@@ -205,7 +205,38 @@ def to_png_parts(cls, prefix, grid=GRID, n=2):
 
 
 # ---------- dia a dia ----------
-def run_days(dates, rain_fine_fn, ndays, prob, cn, ph, area_km2):
+def class_thresholds(t):
+    """Limiares de baixa, média e alta a partir do limiar de decisão do modelo (metrics.json "threshold")."""
+    t = float(min(max(t, 0.01), 0.9))
+    return (round(t, 3), round(t + (1 - t) / 3, 3), round(t + 2 * (1 - t) / 3, 3))
+
+
+def model_info(model_dir):
+    """Versão, Release, limiar e métricas do modelo baixado (metrics.json e release.txt do workflow)."""
+    info = dict(version="unet", release=None, threshold=0.3)
+    mpath = os.path.join(model_dir, "metrics.json")
+    if os.path.exists(mpath):
+        m = json.load(open(mpath))
+        info.update(version=m.get("model_version", "unet"), threshold=m.get("threshold", 0.3),
+                    val_iou=(m.get("val") or {}).get("iou"), guaiba_iou=(m.get("guaiba") or {}).get("iou"))
+    rpath = os.path.join(model_dir, "release.txt")
+    if os.path.exists(rpath):
+        info["release"] = open(rpath).read().strip() or None
+    return info
+
+
+def check_norm(model_dir):
+    """O norm.json da Release do modelo tem de ter os mesmos canais, na mesma ordem, que o metrics.json."""
+    norm = [c["name"] for c in json.load(open(os.path.join(model_dir, "norm.json")))["channels"]]
+    mpath = os.path.join(model_dir, "metrics.json")
+    if os.path.exists(mpath):
+        ch = json.load(open(mpath)).get("channels")
+        if ch and ch != norm:
+            raise SystemExit(f"norm.json e metrics.json do modelo não batem: {norm} x {ch}")
+    return norm
+
+
+def run_days(dates, rain_fine_fn, ndays, prob, cn, ph, area_km2, thresholds=(0.3, 0.5, 0.7)):
     """Gera (data, classe, profundidade) por dia. rain_fine_fn(d) -> chuva do dia d na grade fina."""
     B, R, src, up = ph["B"].astype(np.float32), ph["R"], ph["src"].astype(bool), ph["up_km2"]
     reaches = physics.Reaches(B, R, area_km2)
@@ -216,7 +247,7 @@ def run_days(dates, rain_fine_fn, ndays, prob, cn, ph, area_km2):
         q = scs_runoff(p, cn)
         V = physics.volume_by_reach(R, src, up, q, frac=STORE_FRAC)
         levels = reaches.level_for_volume(V)
-        cls, depth = physics.apply(prob, B, reaches, levels)
+        cls, depth = physics.apply(prob, B, reaches, levels, thresholds=thresholds)
         yield dates[d], cls, depth
 
 
@@ -235,17 +266,18 @@ def main():
     dem, hand, hsg, area = rd("dem"), rd("hand"), rd("soil_hsg"), rd("area_km2")
     lc = {n: rd(f"lc_{n}") for n in CN}
     cn = curve_number(lc, hsg)
-    provisional, version = True, "fisica-hand"
+    provisional, version, info, thresholds = True, "fisica-hand", None, (0.3, 0.5, 0.7)
     if os.path.exists(os.path.join(a.model, "model.onnx")):
         import dataset
-        layers = {n: rd(n) for n, _ in dataset.CHANNELS}
+        names = check_norm(a.model)
+        layers = {n: rd(n) for n in names}
         prob = susceptibility_onnx(a.model, layers); del layers
-        mpath = os.path.join(a.model, "metrics.json")
-        version = json.load(open(mpath)).get("model_version", "unet") if os.path.exists(mpath) else "unet"
-        provisional = False
+        info = model_info(a.model)
+        version, provisional = info["version"], False
+        thresholds = class_thresholds(info["threshold"])
     else:
         prob = susceptibility_hand(hand)
-    log.info("suscetibilidade pronta (%s)", version)
+    log.info("suscetibilidade pronta (%s, limiares %s)", version, thresholds)
     ph = dict(np.load(os.path.join(a.physics, "physics.npz")))
     pts, lats, lons = coarse_points(dem)
     log.info("%d pontos de chuva", len(pts))
@@ -253,7 +285,7 @@ def main():
     fine = lambda d: to_fine(rain[:, d], pts, len(lats), len(lons), dem.shape)
     regions = region_rasters()
     days = []
-    for date, cls, depth in run_days(dates, fine, len(dates), prob, cn, ph, area):
+    for date, cls, depth in run_days(dates, fine, len(dates), prob, cn, ph, area, thresholds):
         to_png(cls, f"{a.out}/{date}.png")
         parts = to_png_parts(cls, f"{a.out}/{date}")
         summ = summarize(cls, area, regions)
@@ -265,7 +297,10 @@ def main():
     w, s, e, n = GRID.bounds[0], GRID.bounds[1], GRID.bounds[2], GRID.bounds[3]
     manifest = dict(generated_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     model_version=version, provisional=provisional, bounds=[w, s, e, n], days=days,
-                    params=dict(acc_days=ACC_DAYS, store_frac=STORE_FRAC, coarse_deg=COARSE))
+                    params=dict(acc_days=ACC_DAYS, store_frac=STORE_FRAC, coarse_deg=COARSE,
+                                class_thresholds=list(thresholds)))
+    if info:
+        manifest["model"] = {k: v for k, v in info.items() if v is not None}
     json.dump(manifest, open(f"{a.out}/manifest.json", "w"), ensure_ascii=False, indent=2)
 
 

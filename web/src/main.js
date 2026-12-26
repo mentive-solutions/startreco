@@ -173,7 +173,8 @@ function mostrarCamada() {
   camadasDo(buffer).forEach((id) => mapa.setPaintProperty(id, 'raster-opacity', 0));
   buffer = novo;
   const gerado = new Date(m.generated_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-  $('camada-info').textContent = `Atualizada em ${gerado} · modelo ${m.model_version}`;
+  const rel = m.model && m.model.release ? ` (${m.model.release})` : '';
+  $('camada-info').textContent = `Atualizada em ${gerado} · modelo ${m.model_version}${rel}`;
   $('provisorio').hidden = !m.provisional;
 }
 function setVisivel(v) {
