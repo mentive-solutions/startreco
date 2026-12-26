@@ -8,7 +8,7 @@ const MANIFEST_URL = './forecast/latest/manifest.json';
 // PNG transparente de 1×1, para criar as camadas antes da primeira imagem.
 const VAZIO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
-const estado = { regioes: new Map(), chuva: null, manifest: null, dia: 0 };
+const estado = { regioes: new Map(), nomes: new Map(), resumos: new Map(), chuva: null, manifest: null, dia: 0 };
 
 const mapa = new maplibregl.Map({
   container: 'mapa',
@@ -48,12 +48,13 @@ async function carregarRegioes() {
     const frag = document.createDocumentFragment();
     for (const uf of ufs.sort((a, b) => a.nome.localeCompare(b.nome))) {
       const nome = `${uf.nome} (estado)`;
-      estado.regioes.set(nome.toLowerCase(), { tipo: 'estados', id: uf.id, nome: uf.nome });
+      estado.regioes.set(nome.toLowerCase(), { tipo: 'estados', id: uf.id, nome: uf.nome, sigla: uf.sigla });
       frag.appendChild(new Option(nome));
     }
     for (const m of muns) {
       const nome = `${m['municipio-nome']} - ${m['UF-sigla']}`;
       estado.regioes.set(nome.toLowerCase(), { tipo: 'municipios', id: m['municipio-id'], nome });
+      estado.nomes.set(String(m['municipio-id']), nome);
       frag.appendChild(new Option(nome));
     }
     lista.appendChild(frag);
@@ -76,7 +77,7 @@ async function escolherRegiao(texto) {
   mapa.fitBounds([[caixa[0], caixa[1]], [caixa[2], caixa[3]]], { padding: 40, maxZoom: 11 });
   const lon = (caixa[0] + caixa[2]) / 2, lat = (caixa[1] + caixa[3]) / 2;
   estado.regiao = { ...r, lon, lat };
-  await carregarChuva(lat, lon);
+  await Promise.all([carregarChuva(lat, lon), carregarResumos()]);
 }
 
 function bbox(geo) {
@@ -117,6 +118,94 @@ function desenharGrafico() {
       ctx.fillText(String(new Date(estado.chuva.datas[i] + 'T12:00').getDate()), i * bw + 3, H - 2);
     }
   });
+  // % da área da região com ameaça (linha vermelha, escala própria no canto direito)
+  const serie = serieRegiao();
+  const pts = estado.chuva.datas.map((d, i) => [i, serie.get(d)]).filter(([, v]) => v);
+  if (!pts.length) return;
+  const fmax = Math.max(0.1, ...pts.map(([, v]) => v.pct));
+  ctx.strokeStyle = '#b91c1c'; ctx.fillStyle = '#b91c1c'; ctx.lineWidth = 2 * devicePixelRatio;
+  ctx.beginPath();
+  pts.forEach(([i, v], k) => {
+    const x = i * bw + bw / 2, y = base - (v.pct / fmax) * (base - 14 * devicePixelRatio);
+    if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+  pts.forEach(([i, v]) => { const x = i * bw + bw / 2, y = base - (v.pct / fmax) * (base - 14 * devicePixelRatio); ctx.beginPath(); ctx.arc(x, y, 2.5 * devicePixelRatio, 0, 7); ctx.fill(); });
+  ctx.textAlign = 'right'; ctx.fillText(`${fmtPct(fmax)} da área`, W - 2, 11 * devicePixelRatio); ctx.textAlign = 'left';
+}
+
+// ---- resumo da região (JSON por dia gerado pela previsão) ----
+const fmtPct = (p) => `${p < 1 ? p.toFixed(2) : p.toFixed(1)}%`.replace('.', ',');
+const fmtKm2 = (a) => `${a.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km²`;
+async function carregarResumos() {
+  const m = estado.manifest;
+  if (!m) return;
+  await Promise.all(m.days.filter((d) => d.summary && !estado.resumos.has(d.date)).map(async (d) => {
+    try {
+      const r = await fetch(`./forecast/latest/${d.summary}`);
+      if (r.ok) estado.resumos.set(d.date, await r.json());
+    } catch (e) { /* dia sem resumo */ }
+  }));
+}
+function chaveRegiao(r) { return r.tipo === 'estados' ? r.sigla : String(r.id); }
+function valorRegiao(resumo, r) {
+  const v = resumo && resumo[r.tipo] && resumo[r.tipo][chaveRegiao(r)];
+  return v ? { area: v.area_km2, pct: v.frac * 100 } : null;
+}
+function serieRegiao() {
+  const out = new Map();
+  if (!estado.regiao) return out;
+  for (const [data, resumo] of estado.resumos) { const v = valorRegiao(resumo, estado.regiao); if (v) out.set(data, v); }
+  return out;
+}
+function topMunicipios(resumo, r, n = 5) {
+  if (!resumo || !resumo.municipios || r.tipo !== 'estados') return [];
+  const pref = String(r.id);
+  return Object.entries(resumo.municipios)
+    .filter(([cod, v]) => cod.startsWith(pref) && v.area_km2 > 0)
+    .sort((a, b) => b[1].area_km2 - a[1].area_km2).slice(0, n)
+    .map(([cod, v]) => ({ cod, nome: estado.nomes.get(cod) || cod, area: v.area_km2, pct: v.frac * 100 }));
+}
+function mostrarResumo() {
+  const box = $('regiao-resumo'), lista = $('top-municipios'), botao = $('baixar-csv');
+  const r = estado.regiao;
+  if (!r || !estado.manifest) { box.hidden = lista.hidden = botao.hidden = true; return; }
+  botao.hidden = false;
+  const data = isoDia(dataDoDia(estado.dia));
+  const resumo = estado.resumos.get(data);
+  const v = valorRegiao(resumo, r);
+  box.hidden = false;
+  box.textContent = !resumo ? 'Sem resumo de ameaça para este dia.'
+    : v && v.area > 0 ? `Área com ameaça de inundação: ${fmtPct(v.pct)} da região (${fmtKm2(v.area)}).`
+      : 'Nenhuma área com ameaça de inundação na região neste dia.';
+  const top = topMunicipios(resumo, r);
+  lista.replaceChildren(...top.map((t) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = t.nome;
+    b.addEventListener('click', () => { $('regiao').value = t.nome; escolherRegiao(t.nome); });
+    li.append(b, ` · ${fmtKm2(t.area)} (${fmtPct(t.pct)})`);
+    return li;
+  }));
+  lista.hidden = !top.length;
+  if (top.length) lista.setAttribute('aria-label', 'Municípios com mais área com ameaça neste dia');
+}
+function baixarCsv() {
+  const r = estado.regiao;
+  if (!r) return;
+  const serie = serieRegiao();
+  const datas = estado.chuva ? estado.chuva.datas : [...serie.keys()].sort();
+  const linhas = [['data', 'chuva_prevista_mm', 'area_com_ameaca_km2', 'area_com_ameaca_pct']];
+  datas.forEach((d, i) => {
+    const v = serie.get(d);
+    linhas.push([d, estado.chuva ? (estado.chuva.mm[i] ?? 0).toFixed(1) : '', v ? v.area.toFixed(2) : '', v ? v.pct.toFixed(4) : '']);
+  });
+  const m = estado.manifest;
+  const nota = `# StarTreco (protótipo, não substitui a Defesa Civil). Região: ${r.nome}. Modelo: ${m ? m.model_version : '-'}. Gerado em: ${m ? m.generated_at : '-'}`;
+  const csv = [nota, ...linhas.map((l) => l.join(','))].join('\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = `startreco_${r.nome.normalize('NFD').replace(/[^\w]+/g, '-').toLowerCase()}.csv`;
+  document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url);
 }
 
 // ---- camada de inundação (gerada pela previsão diária) ----
@@ -190,6 +279,7 @@ function atualizar() {
     $('regiao-info').textContent = `${estado.regiao.nome}: ${mm.toFixed(1)} mm previstos em ${fmtDia(d)}.`;
   }
   desenharGrafico();
+  mostrarResumo();
   mostrarCamada();
 }
 
@@ -200,6 +290,8 @@ $('grafico').addEventListener('click', (e) => {
   const i = Math.floor((e.offsetX / e.target.clientWidth) * estado.chuva.mm.length);
   estado.dia = Math.max(0, Math.min(15, i)); $('dia').value = estado.dia; atualizar();
 });
+
+$('baixar-csv').addEventListener('click', baixarCsv);
 
 carregarRegioes();
 mapa.on('load', async () => { await carregarManifest(); atualizar(); });

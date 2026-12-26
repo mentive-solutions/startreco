@@ -24,7 +24,10 @@
         <input id="dia" type="range" min="0" max="15" value="0" step="1" />
       </div>
       <div id="regiao-info" class="regiao-info">Escolha uma região para ver a chuva prevista.</div>
-      <canvas id="grafico" width="360" height="110" aria-label="Chuva prevista por dia"></canvas>
+      <canvas id="grafico" width="360" height="110" aria-label="Chuva prevista por dia (barras) e porcentagem da área com ameaça (linha vermelha). Clique num dia para mover a linha do tempo."></canvas>
+      <div id="regiao-resumo" class="regiao-resumo" hidden></div>
+      <ol id="top-municipios" class="top-municipios" hidden></ol>
+      <button id="baixar-csv" class="baixar" type="button" hidden>Baixar resumo da região (CSV)</button>
       <div id="camada-info" class="camada-info"></div>
       <p id="provisorio" class="provisorio" hidden>Camada provisória: feita só com o relevo e a camada física, sem o modelo treinado.</p>
       <div class="legenda" id="legenda" hidden>
