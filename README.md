@@ -10,9 +10,10 @@ Site: https://mentive-solutions.github.io/startreco/
 1. **Dados estáticos** (`pipeline/data_static.py`, workflow `data-static`): relevo (Copernicus DEM), drenagem
    (direção de fluxo, área a montante, HAND), cobertura da terra (ESA WorldCover), solo (SoilGrids) e atributos
    da bacia a montante de cada pixel, numa grade única do Brasil de 30" (~0,9 km).
-2. **Rótulos** (`pipeline/labels.py`, workflow `labels`): mapas de ameaça do JRC para períodos de retorno de
-   10 a 500 anos e chuva extrema do CHIRPS (Gumbel por pixel) para ligar chuva a período de retorno.
-3. **U-Net**: aprende onde a chuva de cada período de retorno inunda, a partir dos dados estáticos.
+2. **Rótulos** (`pipeline/labels.py`, workflow `labels`): água observada do JRC Global Surface Water
+   (fração de cada pixel com água às vezes, 1984-2021). O servidor do JRC GloFAS ficou fora do ar em dez/2026.
+3. **U-Net** (`pipeline/train.py`, workflow `train`): aprende a suscetibilidade estática (onde a água costuma
+   chegar) a partir dos dados estáticos; a chuva entra pela camada física.
 4. **Camada física** (`pipeline/startreco/physics.py`, porte do protótipo v7): a água só chega onde o relevo
    deixa (barreira, diques), com limite de volume pela chuva a montante e lâmina mínima de 30 cm.
 5. **Previsão diária** (workflow `forecast`): chuva dos próximos 16 dias → camada por dia em `forecast/latest/`.
@@ -29,5 +30,6 @@ cd web && npm install && npm run dev
 
 ## Fontes e créditos
 
-Copernicus DEM GLO-90 (ESA), ESA WorldCover 2021, ISRIC SoilGrids 2.0, JRC Global Flood Hazard Maps,
-CHIRPS 2.0 (UCSB/CHC), Open-Meteo, IBGE, OpenStreetMap. Plano técnico: Notion, MENTIVE - StarTreco > Plano v2.
+Copernicus DEM GLO-90 (ESA), ESA WorldCover 2021 (CC BY 4.0), ISRIC SoilGrids 2.0 (CC BY 4.0), JRC Global
+Surface Water, Copernicus Emergency Management Service (validação), Open-Meteo (CC BY 4.0), IBGE,
+OpenStreetMap (ODbL). Licenças e limites conhecidos na página Sobre do site. Plano técnico: Notion, MENTIVE - StarTreco > Plano v2.

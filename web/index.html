@@ -8,7 +8,8 @@
 </head>
 <body>
   <header class="topo">
-    <div class="marca"><strong>StarTreco</strong> <span>previsão de inundação · protótipo</span></div>
+    <div class="marca"><strong>StarTreco</strong> <span>previsão de inundação · protótipo</span>
+      <button id="abrir-sobre" class="link-sobre" type="button" aria-haspopup="dialog">Sobre</button></div>
     <form id="busca" class="busca" role="search" autocomplete="off">
       <label for="regiao" class="sr">Estado ou município</label>
       <input id="regiao" list="lista-regioes" placeholder="Busque um estado ou município" />
@@ -17,14 +18,15 @@
     </form>
   </header>
   <main>
-    <div id="mapa" aria-label="Mapa do Brasil"></div>
+    <div id="mapa" role="region" aria-label="Mapa do Brasil com as áreas com ameaça de inundação do dia escolhido"></div>
     <section class="painel" aria-live="polite">
       <div class="linha-tempo">
         <label for="dia">Dia da previsão: <output id="dia-rotulo">hoje</output></label>
-        <input id="dia" type="range" min="0" max="15" value="0" step="1" />
+        <input id="dia" type="range" min="0" max="15" value="0" step="1" aria-describedby="dia-ajuda" />
+        <small id="dia-ajuda" class="sr">Use as setas do teclado para trocar o dia.</small>
       </div>
       <div id="regiao-info" class="regiao-info">Escolha uma região para ver a chuva prevista.</div>
-      <canvas id="grafico" width="360" height="110" aria-label="Chuva prevista por dia (barras) e porcentagem da área com ameaça (linha vermelha). Clique num dia para mover a linha do tempo."></canvas>
+      <canvas id="grafico" width="360" height="110" role="img" tabindex="0" aria-label="Chuva prevista por dia (barras) e porcentagem da área com ameaça (linha vermelha). Clique num dia ou use as setas para mover a linha do tempo."></canvas>
       <div id="regiao-resumo" class="regiao-resumo" hidden></div>
       <ol id="top-municipios" class="top-municipios" hidden></ol>
       <button id="baixar-csv" class="baixar" type="button" hidden>Baixar resumo da região (CSV)</button>
@@ -36,13 +38,44 @@
         <span><i style="background:#b91c1c"></i>alta</span>
         <small>ameaça de inundação</small>
       </div>
-      <p class="aviso">Protótipo em teste. Não substitui os alertas da Defesa Civil.</p>
+      <p class="aviso" role="note">Protótipo em teste. Não substitui os alertas da Defesa Civil: em caso de emergência, ligue 199.</p>
       <details class="creditos"><summary>Fontes e créditos</summary>
-        <p>Chuva prevista: Open-Meteo. Limites: IBGE. Mapa base: © colaboradores do OpenStreetMap. Relevo: Copernicus DEM (ESA). Cobertura da terra: ESA WorldCover. Solo: ISRIC SoilGrids. Água observada para treino: JRC Global Surface Water (Comissão Europeia). Bacias: HydroSHEDS / HydroBASINS (WWF). Validação: Copernicus Emergency Management Service e Sentinel.</p>
+        <p>Chuva prevista: Open-Meteo. Limites: IBGE. Mapa base: © colaboradores do OpenStreetMap. Relevo: Copernicus DEM GLO-90 (ESA). Cobertura da terra: ESA WorldCover (dados Copernicus Sentinel). Solo: ISRIC SoilGrids. Água observada para treino: JRC Global Surface Water (Comissão Europeia). Validação: Copernicus Emergency Management Service. Licenças na página Sobre.</p>
         <p>A cor mostra áreas onde a chuva prevista pode levar a água além de 30 cm, combinando a suscetibilidade aprendida pela U-Net com a camada física (relevo, diques e volume de chuva da bacia).</p>
       </details>
     </section>
   </main>
+  <dialog id="sobre" class="sobre" aria-labelledby="sobre-titulo">
+    <form method="dialog"><button class="fechar" aria-label="Fechar">×</button></form>
+    <h2 id="sobre-titulo">Sobre o StarTreco</h2>
+    <p>Protótipo da Mentive que mostra onde a chuva prevista para os próximos dias pode causar inundação no Brasil. Não substitui os alertas da Defesa Civil.</p>
+    <h3>Como funciona</h3>
+    <ol>
+      <li><b>Chuva prevista:</b> previsão diária do Open-Meteo para até 16 dias, em pontos a cada 0,5°, interpolada numa grade de cerca de 0,9 km.</li>
+      <li><b>U-Net:</b> uma rede neural aprende, com relevo, drenagem, bacia a montante, solo e cobertura da terra, onde a água costuma chegar (água observada por satélite de 1984 a 2021).</li>
+      <li><b>Camada física:</b> a chuva vira escoamento (método SCS), o escoamento vira volume em cada trecho de rio, e a água só alcança as áreas ligadas ao rio pelo relevo, com lâmina mínima de 30 cm.</li>
+      <li><b>Mapa:</b> a cor mostra a ameaça (baixa, média ou alta) nas áreas que a água alcança no dia.</li>
+    </ol>
+    <h3>Limites conhecidos</h3>
+    <ul>
+      <li>É um protótipo em teste: a validação contra cheias observadas ainda está em andamento.</li>
+      <li>O modelo aprendeu com água observada, não com manchas de cheia de cada evento.</li>
+      <li>A grade de cerca de 0,9 km não mostra ruas nem imóveis, e a chuva prevista tem incerteza, que cresce com os dias.</li>
+      <li>Não considera barragens, bombas, comportas nem a maré.</li>
+    </ul>
+    <h3>Fontes e licenças</h3>
+    <ul class="licencas">
+      <li>Chuva prevista: Open-Meteo (CC BY 4.0).</li>
+      <li>Relevo: Copernicus DEM GLO-90, © DLR e.V. 2010-2014 e © Airbus Defence and Space GmbH 2014-2018, fornecido no âmbito do Copernicus pela União Europeia e pela ESA.</li>
+      <li>Cobertura da terra: © ESA WorldCover 2021, com dados Copernicus Sentinel modificados (CC BY 4.0).</li>
+      <li>Solo: ISRIC SoilGrids 2.0 (CC BY 4.0).</li>
+      <li>Água observada: JRC Global Surface Water, Comissão Europeia e Google (Pekel et al., 2016).</li>
+      <li>Validação: Copernicus Emergency Management Service, © União Europeia.</li>
+      <li>Limites de estados e municípios: IBGE.</li>
+      <li>Mapa base: © colaboradores do OpenStreetMap (ODbL).</li>
+    </ul>
+    <p class="sobre-rodape">Mentive · código em <a href="https://github.com/mentive-solutions/startreco">github.com/mentive-solutions/startreco</a></p>
+  </dialog>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

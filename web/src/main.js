@@ -274,6 +274,7 @@ function setVisivel(v) {
 function atualizar() {
   const d = dataDoDia(estado.dia);
   $('dia-rotulo').textContent = estado.dia === 0 ? `hoje (${fmtDia(d)})` : fmtDia(d);
+  $('dia').setAttribute('aria-valuetext', $('dia-rotulo').textContent);
   if (estado.chuva && estado.regiao) {
     const mm = estado.chuva.mm[estado.dia] ?? 0;
     $('regiao-info').textContent = `${estado.regiao.nome}: ${mm.toFixed(1)} mm previstos em ${fmtDia(d)}.`;
@@ -284,6 +285,14 @@ function atualizar() {
 }
 
 $('dia').addEventListener('input', (e) => { estado.dia = Number(e.target.value); atualizar(); });
+function irParaDia(i) { estado.dia = Math.max(0, Math.min(15, i)); $('dia').value = estado.dia; atualizar(); }
+$('grafico').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { irParaDia(estado.dia + 1); e.preventDefault(); }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { irParaDia(estado.dia - 1); e.preventDefault(); }
+  if (e.key === 'Home') { irParaDia(0); e.preventDefault(); }
+  if (e.key === 'End') { irParaDia(15); e.preventDefault(); }
+});
+$('abrir-sobre').addEventListener('click', () => $('sobre').showModal());
 $('busca').addEventListener('submit', (e) => { e.preventDefault(); escolherRegiao($('regiao').value); });
 $('grafico').addEventListener('click', (e) => {
   if (!estado.chuva) return;
