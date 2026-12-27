@@ -86,3 +86,45 @@ def test_validation_status(tmp_path):
     assert fc.validation_status(str(p)) == (True, None)
     p.write_text(json.dumps({"events": []}))
     assert fc.validation_status(str(p))[0] is False
+
+
+def test_run_days_warmup_and_water():
+    import numpy as np
+    from startreco import physics
+    H = W = 4
+    B = np.zeros((H, W), np.float32); R = np.zeros((H, W), np.int32); src = np.zeros((H, W), bool); src[0, 0] = True
+    ph = dict(B=B, R=R, src=src, up_km2=np.full((H, W), 100.0, np.float32))
+    area = np.ones((H, W), np.float32); prob = np.ones((H, W), np.float32); cn = np.full((H, W), 90.0, np.float32)
+    rains = [np.full((H, W), 200.0, np.float32)] * 3
+    water = np.zeros((H, W), bool); water[1, 1] = True
+    res = list(fc.run_days(["p0", "d0", "d1"], lambda d: rains[d], 3, prob, cn, ph, area, warmup=1, water=water))
+    assert [r[0] for r in res] == ["d0", "d1"]
+    assert all(r[1][1, 1] == 0 for r in res)
+    assert fc.water_mask(np.array([np.nan, 0.2, 0.9])).tolist() == [False, False, True]
+
+
+def test_fetch_rain_retries_and_past_days():
+    class R:
+        def __init__(self, code, js=None): self.status_code, self._js = code, js
+        def raise_for_status(self): pass
+        def json(self): return self._js
+    calls = []
+    class S:
+        def get(self, url, params=None, timeout=None):
+            calls.append(params)
+            if len(calls) < 3:
+                return R(429 if len(calls) == 1 else 503)
+            return R(200, {"daily": {"time": ["a", "b", "c"], "precipitation_sum": [1.0, None, 3.0]}})
+    dates, out = fc.fetch_rain([(0, 0, -30.0, -51.0)], days=2, session=S(), pause=0, past_days=1, wait=0)
+    assert dates == ["a", "b", "c"] and out.tolist() == [[1.0, 0.0, 3.0]]
+    assert calls[-1]["past_days"] == 1 and len(calls) == 3
+
+
+def test_fetch_rain_gives_up_with_reason():
+    import pytest
+    class S:
+        def get(self, url, params=None, timeout=None):
+            class R: status_code = 429
+            return R()
+    with pytest.raises(RuntimeError, match="429"):
+        fc.fetch_rain([(0, 0, -30.0, -51.0)], days=1, session=S(), pause=0, wait=0)

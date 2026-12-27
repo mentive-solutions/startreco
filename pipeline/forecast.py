@@ -2,7 +2,7 @@
 
 1. Chuva diária prevista (Open-Meteo, 16 dias) numa grade grossa sobre o Brasil (só pontos em terra),
    em lotes, interpolada para a grade de 30".
-2. Para cada dia: chuva acumulada nos 5 dias até ele -> escoamento SCS (curva-número pelo grupo
+2. Para cada dia: chuva acumulada nos 5 dias até ele (os 4 dias anteriores a hoje vêm do past_days do Open-Meteo) -> escoamento SCS (curva-número pelo grupo
    hidrológico do solo e pela cobertura) -> volume por trecho de rio (bacia a montante) -> nível que
    cabe no volume (camada física) -> profundidade.
 3. Classe da ameaça = pixels que a água alcança (lâmina >= 30 cm) × suscetibilidade da U-Net (ONNX).
@@ -28,6 +28,8 @@ COARSE = 0.5          # graus; ~5 mil pontos em terra, dentro do limite diário 
 BATCH = 200           # coordenadas por chamada
 ACC_DAYS = 5          # janela de chuva acumulada para o escoamento
 STORE_FRAC = 0.25     # fração do escoamento a montante que vira volume de inundação (calibrar)
+PAST_DAYS = ACC_DAYS - 1  # dias observados recentes (past_days do Open-Meteo) para o acumulado do 1º dia
+WATER_MAX = 0.5       # pixel com mais que esta fração de água permanente (WorldCover) não recebe ameaça
 COLORS = {1: (0xfd, 0xe6, 0x8a, 200), 2: (0xf5, 0x9e, 0x0b, 220), 3: (0xb9, 0x1c, 0x1c, 235)}
 # curva-número (USDA TR-55) por cobertura e grupo hidrológico A, B, C, D
 CN = {
@@ -52,21 +54,39 @@ def coarse_points(dem, step=COARSE, grid=GRID):
     return pts, lats, lons
 
 
-def fetch_rain(pts, days=16, batch=BATCH, pause=1.0, session=None):
-    """Chuva diária (mm) por ponto: devolve (datas, matriz pontos × dias)."""
+def _get_json(s, params, tries=6, wait=30.0):
+    """GET no Open-Meteo com novas tentativas em 429 (limite), 5xx e falha de rede; espera crescente.
+    Depois da última tentativa, erro com o motivo (antes, um 429 repetido virava erro de JSON)."""
+    import requests
+    last = None
+    for tent in range(tries):
+        try:
+            r = s.get(OPEN_METEO, params=params, timeout=120)
+            if r.status_code == 429 or r.status_code >= 500:
+                last = f"HTTP {r.status_code}"
+            else:
+                r.raise_for_status()
+                return r.json()
+        except (requests.ConnectionError, requests.Timeout) as e:
+            last = f"{type(e).__name__}: {e}"
+        log.warning("Open-Meteo: %s (tentativa %d de %d)", last, tent + 1, tries)
+        time.sleep(wait * (tent + 1))
+    raise RuntimeError(f"Open-Meteo falhou {tries} vezes: {last}")
+
+
+def fetch_rain(pts, days=16, batch=BATCH, pause=1.0, session=None, past_days=0, wait=30.0):
+    """Chuva diária (mm) por ponto: devolve (datas, matriz pontos × dias). Com past_days, as primeiras
+    colunas são os dias recentes (estimativa do Open-Meteo), antes de hoje."""
     import requests
     s = session or requests.Session()
-    out = np.zeros((len(pts), days), np.float32); dates = None
+    out = np.zeros((len(pts), past_days + days), np.float32); dates = None
     for k in range(0, len(pts), batch):
         chunk = pts[k:k + batch]
         params = dict(latitude=",".join(str(p[2]) for p in chunk), longitude=",".join(str(p[3]) for p in chunk),
-                      daily="precipitation_sum", forecast_days=days, timezone="America/Sao_Paulo")
-        for tent in range(5):
-            r = s.get(OPEN_METEO, params=params, timeout=120)
-            if r.status_code == 429:
-                time.sleep(30 * (tent + 1)); continue
-            r.raise_for_status(); break
-        j = r.json(); j = j if isinstance(j, list) else [j]
+                      daily="precipitation_sum", forecast_days=days, past_days=past_days,
+                      timezone="America/Sao_Paulo")
+        j = _get_json(s, params, wait=wait)
+        j = j if isinstance(j, list) else [j]
         for i, item in enumerate(j):
             v = [x if x is not None else 0.0 for x in item["daily"]["precipitation_sum"]]
             out[k + i, :len(v)] = v
@@ -252,8 +272,15 @@ def validation_status(path):
     return False, "; ".join(sm.get("reasons") or ["validação sem resumo"])
 
 
-def run_days(dates, rain_fine_fn, ndays, prob, cn, ph, area_km2, thresholds=(0.3, 0.5, 0.7)):
-    """Gera (data, classe, profundidade) por dia. rain_fine_fn(d) -> chuva do dia d na grade fina."""
+def water_mask(lc_water, max_frac=WATER_MAX):
+    """Pixels de água permanente (rio, lago, represa): ficam fora da ameaça, como ficaram fora do treino."""
+    return np.nan_to_num(lc_water, nan=0.0) > max_frac
+
+
+def run_days(dates, rain_fine_fn, ndays, prob, cn, ph, area_km2, thresholds=(0.3, 0.5, 0.7), warmup=0, water=None):
+    """Gera (data, classe, profundidade) por dia. rain_fine_fn(d) -> chuva do dia d na grade fina.
+    Os primeiros `warmup` dias (chuva recente) só entram no acumulado e não são devolvidos.
+    `water` (bool) zera a classe na água permanente."""
     B, R, src, up = ph["B"].astype(np.float32), ph["R"], ph["src"].astype(bool), ph["up_km2"]
     reaches = physics.Reaches(B, R, area_km2)
     hist = []
@@ -263,7 +290,11 @@ def run_days(dates, rain_fine_fn, ndays, prob, cn, ph, area_km2, thresholds=(0.3
         q = scs_runoff(p, cn)
         V = physics.volume_by_reach(R, src, up, q, frac=STORE_FRAC)
         levels = reaches.level_for_volume(V)
+        if d < warmup:
+            continue
         cls, depth = physics.apply(prob, B, reaches, levels, thresholds=thresholds)
+        if water is not None:
+            cls[water] = 0
         yield dates[d], cls, depth
 
 
@@ -303,11 +334,13 @@ def main():
     ph = dict(np.load(os.path.join(a.physics, "physics.npz")))
     pts, lats, lons = coarse_points(dem)
     log.info("%d pontos de chuva", len(pts))
-    dates, rain = fetch_rain(pts, a.days)
+    dates, rain = fetch_rain(pts, a.days, past_days=PAST_DAYS)
+    water = water_mask(lc["water"])
     fine = lambda d: to_fine(rain[:, d], pts, len(lats), len(lons), dem.shape)
     regions = region_rasters()
     days = []
-    for date, cls, depth in run_days(dates, fine, len(dates), prob, cn, ph, area, thresholds):
+    for date, cls, depth in run_days(dates, fine, len(dates), prob, cn, ph, area, thresholds,
+                                     warmup=PAST_DAYS, water=water):
         to_png(cls, f"{a.out}/{date}.png")
         parts = to_png_parts(cls, f"{a.out}/{date}")
         summ = summarize(cls, area, regions)
@@ -319,7 +352,7 @@ def main():
     w, s, e, n = GRID.bounds[0], GRID.bounds[1], GRID.bounds[2], GRID.bounds[3]
     manifest = dict(generated_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     model_version=version, provisional=provisional, provisional_reason=provisional_reason, bounds=[w, s, e, n], days=days,
-                    params=dict(acc_days=ACC_DAYS, store_frac=STORE_FRAC, coarse_deg=COARSE,
+                    params=dict(acc_days=ACC_DAYS, past_days=PAST_DAYS, water_max=WATER_MAX, store_frac=STORE_FRAC, coarse_deg=COARSE,
                                 class_thresholds=list(thresholds)))
     if info:
         manifest["model"] = {k: v for k, v in info.items() if v is not None}

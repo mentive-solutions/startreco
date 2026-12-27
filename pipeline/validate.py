@@ -131,6 +131,7 @@ def main():
     lc = {n: rd(f"lc_{n}") for n in fc.CN}
     cn = fc.curve_number(lc, hsg)
     built_full = rd("lc_built") > 0.1
+    water = fc.water_mask(lc["water"])  # mesma regra da previsão: água permanente fica fora da ameaça
     ph = dict(np.load(os.path.join(a.physics, "physics.npz")))
     B, R, src, up = ph["B"].astype(np.float32), ph["R"], ph["src"].astype(bool), ph["up_km2"]
     reaches = physics.Reaches(B, R, area)
@@ -159,6 +160,7 @@ def main():
         for f in STORE_FRACS:
             V = physics.volume_by_reach(R, src, up, q, frac=f)
             cls, depth = physics.apply(prob, B, reaches, reaches.level_for_volume(V), thresholds=thresholds)
+            cls[water] = 0; depth = np.where(water, 0.0, depth)
             m = metrics(cls[sl] > 0, obs, aoi, built_full[sl], area[sl])
             mp = metrics(depth[sl] >= physics.MIN_DEPTH, obs, aoi, built_full[sl], area[sl])
             er["by_frac"][str(f)] = dict(unet_fisica=m, so_fisica=mp)
@@ -167,7 +169,7 @@ def main():
         er["best_store_frac"] = best
         # limiar da classe baixa: o do modelo (escolhido pela água do JRC) e outros mais baixos, na melhor fração
         Vb = physics.volume_by_reach(R, src, up, q, frac=best)
-        reach_ok = reaches.flood(reaches.level_for_volume(Vb))[sl] >= physics.MIN_DEPTH
+        reach_ok = (reaches.flood(reaches.level_for_volume(Vb))[sl] >= physics.MIN_DEPTH) & ~water[sl]
         er["by_thr"] = {}
         for t in sorted(set(UNET_THRS) | {thresholds[0]}):
             er["by_thr"][str(t)] = metrics((prob[sl] >= t) & reach_ok, obs, aoi, built_full[sl], area[sl])
