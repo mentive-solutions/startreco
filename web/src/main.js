@@ -1,5 +1,9 @@
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+
+// O MapLibre 6 carrega o worker por um arquivo separado; o Vite precisa empacotá-lo e informar o endereço.
+maplibregl.setWorkerUrl(workerUrl);
 import './style.css';
 
 const BRASIL = [[-75, -35], [-32, 6.5]];
