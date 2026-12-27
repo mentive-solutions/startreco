@@ -21,7 +21,9 @@ workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/late
 - `parts` (opcional): a mesma imagem em 2×2 partes, cada uma com seus `bounds`; o site usa as partes
   quando existem, porque muitos celulares não aceitam texturas acima de 4096 px (a grade tem 4800 × 4740).
 - `summary` (opcional): `{ "estados": {"RS": {"area_km2": 120.5, "frac": 0.0004}}, "municipios": {"4314902": {...}} }`.
-- `provisional: true` quando a camada vem só da física, sem a U-Net treinada.
+- `provisional: true` quando a camada vem só da física, sem a U-Net treinada, ou quando a última validação
+  (`validate-latest/results.json`, campo `summary`) não diz que a U-Net + física supera o HAND <= 5 m numa
+  mancha observada completa. `provisional_reason` diz o motivo em uma frase (desde 27/12).
 - `model` (com U-Net): `version`, `release` (tag `model-*` usada, gravada pelo workflow em `release.txt`),
   `threshold` (limiar de decisão do `metrics.json`), `val_iou` e `guaiba_iou`.
 - `params.class_thresholds`: limiares de baixa, média e alta. Partem do `threshold` do modelo

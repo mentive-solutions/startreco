@@ -73,3 +73,16 @@ def test_model_info_and_check_norm(tmp_path):
     import pytest
     with pytest.raises(SystemExit):
         fc.check_norm(str(d))
+
+
+def test_validation_status(tmp_path):
+    import json
+    assert fc.validation_status(str(tmp_path / "nao_existe.json"))[0] is False
+    p = tmp_path / "r.json"
+    p.write_text(json.dumps({"summary": {"validated": False, "reasons": ["mancha observada pequena"]}}))
+    ok, why = fc.validation_status(str(p))
+    assert ok is False and "mancha" in why
+    p.write_text(json.dumps({"summary": {"validated": True, "reasons": []}}))
+    assert fc.validation_status(str(p)) == (True, None)
+    p.write_text(json.dumps({"events": []}))
+    assert fc.validation_status(str(p))[0] is False

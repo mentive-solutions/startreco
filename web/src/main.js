@@ -264,7 +264,13 @@ function mostrarCamada() {
   const gerado = new Date(m.generated_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
   const rel = m.model && m.model.release ? ` (${m.model.release})` : '';
   $('camada-info').textContent = `Atualizada em ${gerado} · modelo ${m.model_version}${rel}`;
-  $('provisorio').hidden = !m.provisional;
+  const prov = $('provisorio');
+  prov.hidden = !m.provisional;
+  if (m.provisional) {
+    prov.textContent = m.model && m.model_version !== 'fisica-hand'
+      ? `Camada provisória: o modelo ${m.model_version} ainda não superou a referência simples (relevo perto do rio) na validação com cheia observada.${m.provisional_reason ? ' Motivo: ' + m.provisional_reason + '.' : ''}`
+      : 'Camada provisória: feita só com o relevo e a camada física, sem o modelo treinado.';
+  }
 }
 function setVisivel(v) {
   if (!estado.manifest) return;

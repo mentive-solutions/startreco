@@ -42,7 +42,11 @@ jobs:
           else
             echo "Sem modelo: previsão provisória só com a física e o HAND."
           fi
-      - run: python pipeline/forecast.py --static out/static --physics out/physics --model out/model --out out/forecast --days "${{ inputs.days || '16' }}"
+      - name: Última validação (Release validate-latest), se houver
+        run: |
+          mkdir -p out/validate
+          gh release download validate-latest -p results.json -D out/validate || echo "Sem validação: previsão provisória."
+      - run: python pipeline/forecast.py --static out/static --physics out/physics --model out/model --validation out/validate/results.json --out out/forecast --days "${{ inputs.days || '16' }}"
       - name: Publicar na Release forecast-latest
         run: |
           cat out/forecast/manifest.json

@@ -6,7 +6,9 @@
    hidrológico do solo e pela cobertura) -> volume por trecho de rio (bacia a montante) -> nível que
    cabe no volume (camada física) -> profundidade.
 3. Classe da ameaça = pixels que a água alcança (lâmina >= 30 cm) × suscetibilidade da U-Net (ONNX).
-   Sem modelo, a suscetibilidade sai do HAND e o manifest marca provisional = true.
+   Sem modelo, a suscetibilidade sai do HAND e o manifest marca provisional = true. Com modelo, a previsão
+   também fica provisional = true até a validação (validate-latest/results.json) dizer que a U-Net + física
+   supera o HAND numa mancha observada completa; o motivo vai em provisional_reason.
 4. Saída em out/forecast/: um PNG RGBA por dia, um resumo JSON por dia (estados e municípios) e
    manifest.json (formato em docs/manifest.md).
 
@@ -236,6 +238,20 @@ def check_norm(model_dir):
     return norm
 
 
+def validation_status(path):
+    """Lê o results.json da última validação (Release validate-latest). Devolve (validada, motivo).
+    Sem arquivo ou sem resumo, a previsão fica provisória."""
+    if not path or not os.path.exists(path):
+        return False, "sem validação contra cheia observada"
+    try:
+        sm = json.load(open(path)).get("summary") or {}
+    except (OSError, ValueError):
+        return False, "resultado da validação ilegível"
+    if sm.get("validated"):
+        return True, None
+    return False, "; ".join(sm.get("reasons") or ["validação sem resumo"])
+
+
 def run_days(dates, rain_fine_fn, ndays, prob, cn, ph, area_km2, thresholds=(0.3, 0.5, 0.7)):
     """Gera (data, classe, profundidade) por dia. rain_fine_fn(d) -> chuva do dia d na grade fina."""
     B, R, src, up = ph["B"].astype(np.float32), ph["R"], ph["src"].astype(bool), ph["up_km2"]
@@ -259,6 +275,8 @@ def main():
     ap.add_argument("--model", default="out/model")
     ap.add_argument("--out", default="out/forecast")
     ap.add_argument("--days", type=int, default=16)
+    ap.add_argument("--validation", default="out/validate/results.json",
+                    help="results.json da Release validate-latest; sem ele a previsão fica provisória")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     os.makedirs(a.out, exist_ok=True)
@@ -273,10 +291,14 @@ def main():
         layers = {n: rd(n) for n in names}
         prob = susceptibility_onnx(a.model, layers); del layers
         info = model_info(a.model)
-        version, provisional = info["version"], False
+        version = info["version"]
         thresholds = class_thresholds(info["threshold"])
+        ok, reason = validation_status(a.validation)
+        provisional = not ok
+        provisional_reason = reason
     else:
         prob = susceptibility_hand(hand)
+        provisional_reason = "sem modelo treinado: só relevo e camada física"
     log.info("suscetibilidade pronta (%s, limiares %s)", version, thresholds)
     ph = dict(np.load(os.path.join(a.physics, "physics.npz")))
     pts, lats, lons = coarse_points(dem)
@@ -296,7 +318,7 @@ def main():
         log.info("%s: %.1f km² com ameaça", date, summ["brasil"]["area_km2"])
     w, s, e, n = GRID.bounds[0], GRID.bounds[1], GRID.bounds[2], GRID.bounds[3]
     manifest = dict(generated_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    model_version=version, provisional=provisional, bounds=[w, s, e, n], days=days,
+                    model_version=version, provisional=provisional, provisional_reason=provisional_reason, bounds=[w, s, e, n], days=days,
                     params=dict(acc_days=ACC_DAYS, store_frac=STORE_FRAC, coarse_deg=COARSE,
                                 class_thresholds=list(thresholds)))
     if info:

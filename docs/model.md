@@ -1,6 +1,6 @@
 # Modelo (U-Net)
 
-Versão em uso: `unet-v1` (Release `model-v1`, 25/12). Próxima: `unet-v2` (Release `model-v2`, ver abaixo).
+Versão em uso: `unet-v2` (Release `model-v2`, 26/12), marcada como provisória no site até superar o HAND na validação.
 
 ## Dataset (`pipeline/dataset.py`, Release `dataset-v1`)
 
@@ -44,3 +44,23 @@ Versão em uso: `unet-v1` (Release `model-v1`, 25/12). Próxima: `unet-v2` (Rele
 - Treino oficial: workflow `train` com as entradas padrão (tag `model-v2`, 40 épocas).
 - Limite: o rótulo é água observada (JRC GSW), não mancha de cheia; o v7 deu IoU 0,68 contra a mancha de
   maio/2024, comparação feita na validação (docs/validacao.md).
+
+## Release model-v2 (Actions, 26/12) e decisão de 27/12
+
+- Actions: 33 min, melhor época 22, limiar 0,65. Validação IoU 0,481, AUC 0,953, área construída 0,383.
+  Guaíba reservado: IoU 0,414 (0,436 com limiar 0,25), AUC 0,88, área construída 0,289.
+- Validação contra a cheia observada (`validate-latest`, EMSR720, 47 km² observados dentro da AOI):
+  U-Net + física 0,371 (fração 0,05, limiar 0,65), HAND <= 5 m 0,383, só física 0,390. Com o limiar da classe
+  baixa em 0,3, a U-Net + física dá 0,400 (área construída 0,688). A diferença para o HAND é pequena e vem de
+  um único trecho do Taquari: `validation-v2` ainda não contém Porto Alegre, Canoas nem Eldorado do Sul.
+- **Decisão (27/12): não retreinar.** A validação não mostra um erro claro da rede que um novo treino corrija:
+  o ganho aparece mudando o limiar (0,65 foi escolhido pela água do JRC, que é mais estreita que uma cheia), e
+  escolher limiar ou volume por um evento de 47 km² seria ajustar ao próprio teste. O que falta é mancha
+  observada completa (Porto Alegre e um evento fora do RS).
+- **Mudança na previsão**: o manifest marca `provisional: true` até a validação ter pelo menos 200 km² de
+  mancha observada e a U-Net + física passar o HAND por 0,02 de IoU em todos os eventos (`summary` de
+  `results.json`). O site explica o motivo. `validate.py` passou a testar os limiares 0,3 / 0,4 / 0,5 além do
+  limiar do modelo, para a decisão seguinte.
+- Próximo passo proposto: completar a mancha de maio/2024 (Copernicus EMS por AOI de Porto Alegre ou o Global
+  Flood Monitoring do Copernicus) e então decidir entre baixar o limiar da classe baixa para 0,3 ou combinar
+  U-Net e HAND. Treino novo só se, com a mancha completa, a U-Net perder do HAND em área construída.

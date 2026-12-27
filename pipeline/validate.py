@@ -1,4 +1,4 @@
-"""Valida o StarTreco contra cheia observada (Release validation-v1) e calibra a fração do escoamento.
+"""Valida o StarTreco contra cheia observada (Release validation-v2) e calibra a fração do escoamento.
 
 Para cada evento de validation-v1: roda a U-Net (último model-*) na janela do evento, com borda; aplica a
 camada física com a chuva observada (máxima soma de ACC_DAYS dias da série do evento); compara com a mancha
@@ -8,7 +8,10 @@ Métricas (dentro da AOI, mancha observada = fração > OBS_THR):
 - U-Net sem física (prob >= limiar do modelo), U-Net + física (classe > 0), só física (profundidade >= 30 cm)
   e HAND <= 5 m (referência simples);
 - IoU, acerto em área construída (lc_built > 0,1), área prevista e observada (km²);
-- U-Net + física para cada fração do escoamento em STORE_FRACS (calibração do STORE_FRAC da previsão).
+- U-Net + física para cada fração do escoamento em STORE_FRACS (calibração do STORE_FRAC da previsão) e,
+  na melhor fração, para cada limiar da classe baixa em UNET_THRS;
+- resumo (results.json "summary"): validação completa (mancha >= MIN_OBS_KM2) e U-Net + física acima do HAND
+  por MARGIN em todos os eventos. A previsão só sai como não provisória com summary.validated = true.
 Referência: v7, IoU 0,68 em Porto Alegre, maio/2024.
 
 Uso: python pipeline/validate.py --static out/static --physics out/physics --model out/model
@@ -25,6 +28,9 @@ import forecast as fc
 log = logging.getLogger("validate")
 OBS_THR = 0.3
 STORE_FRACS = (0.05, 0.1, 0.25, 0.5, 1.0)
+UNET_THRS = (0.3, 0.4, 0.5)  # limiares da classe baixa testados além do limiar do modelo
+MIN_OBS_KM2 = 200.0  # mancha observada mínima (km²) para a validação contar como completa
+MARGIN = 0.02  # a U-Net + física precisa passar o HAND por esta margem de IoU
 PAD = 64  # pixels de borda para a U-Net ver o entorno
 V7_IOU = 0.68
 
@@ -64,6 +70,23 @@ def metrics(pred, obs, aoi, built, area):
     bi = float((area * (p & o & built)).sum()); bu = float((area * ((p | o) & built)).sum())
     return dict(iou=round(inter / union, 3) if union else None, iou_built=round(bi / bu, 3) if bu else None,
                 pred_km2=round(float((area * p).sum()), 1), obs_km2=round(float((area * o).sum()), 1))
+
+
+def summarize(events, min_obs_km2=MIN_OBS_KM2):
+    """Resumo usado pela previsão: a validação está completa (mancha observada >= min_obs_km2 somando os
+    eventos) e a U-Net + física passa o HAND <= 5 m em todos os eventos?"""
+    obs = sum((e.get("hand_5m") or {}).get("obs_km2") or 0 for e in events)
+    beats = bool(events) and all(e.get("beats_hand") for e in events)
+    complete = obs >= min_obs_km2
+    reasons = []
+    if not events:
+        reasons.append("sem evento de validação")
+    if not complete:
+        reasons.append(f"mancha observada pequena ({obs:.0f} km², mínimo {min_obs_km2:.0f})")
+    if events and not beats:
+        reasons.append("U-Net + física não supera o HAND <= 5 m por pelo menos %.2f de IoU" % MARGIN)
+    return dict(obs_km2=round(obs, 1), complete=complete, beats_hand=beats, validated=complete and beats,
+                reasons=reasons)
 
 
 def figure(path, obs, prob_cls, phys_cls, aoi, title):
@@ -142,21 +165,40 @@ def main():
             if best is None or (m["iou"] or 0) > (er["by_frac"][str(best)]["unet_fisica"]["iou"] or 0):
                 best, best_cls = f, cls[sl] > 0
         er["best_store_frac"] = best
+        # limiar da classe baixa: o do modelo (escolhido pela água do JRC) e outros mais baixos, na melhor fração
+        Vb = physics.volume_by_reach(R, src, up, q, frac=best)
+        reach_ok = reaches.flood(reaches.level_for_volume(Vb))[sl] >= physics.MIN_DEPTH
+        er["by_thr"] = {}
+        for t in sorted(set(UNET_THRS) | {thresholds[0]}):
+            er["by_thr"][str(t)] = metrics((prob[sl] >= t) & reach_ok, obs, aoi, built_full[sl], area[sl])
+        bt = max(er["by_thr"], key=lambda k: er["by_thr"][k]["iou"] or 0)
+        er["best_thr"] = float(bt)
         er["unet_sem_fisica"] = metrics(prob[sl] >= thresholds[0], obs, aoi, built_full[sl], area[sl])
         er["hand_5m"] = metrics(np.nan_to_num(hand[sl], nan=99) <= 5, obs, aoi, built_full[sl], area[sl])
         er["unet_fisica"] = er["by_frac"][str(best)]["unet_fisica"]
         er["unet_fisica_frac_atual"] = er["by_frac"][str(fc.STORE_FRAC)]["unet_fisica"] if str(fc.STORE_FRAC) in er["by_frac"] else None
+        er["beats_hand"] = bool((er["unet_fisica"]["iou"] or 0) >= (er["hand_5m"]["iou"] or 0) + MARGIN)
         figure(f"{a.out}/fig_{code}.png", obs & aoi, (prob[sl] >= thresholds[0]) & aoi, best_cls & aoi, aoi,
                f"{code} - mancha observada (azul), prevista (laranja), acerto (verde) - modelo {info['version']}")
         results["events"].append(er)
         log.info("%s: U-Net %s | U-Net+física (frac %s) %s", code, er["unet_sem_fisica"], best, er["unet_fisica"])
+    results["summary"] = summarize(results["events"])
+    log.info("resumo: %s", results["summary"])
     json.dump(results, open(f"{a.out}/results.json", "w"), ensure_ascii=False, indent=2)
     lines = ["| Evento | Método | IoU | IoU área construída | Prevista (km²) | Observada (km²) |", "| --- | --- | --- | --- | --- | --- |"]
     for er in results["events"]:
+        bt = er["best_thr"]
+        er["unet_fisica_best_thr"] = er["by_thr"][str(bt)]
         for nome, k in (("U-Net sem física", "unet_sem_fisica"), (f"U-Net + física (frac {er['best_store_frac']})", "unet_fisica"),
+                        (f"U-Net + física (frac {er['best_store_frac']}, limiar {bt})", "unet_fisica_best_thr"),
                         ("HAND <= 5 m", "hand_5m")):
             m = er[k]
             lines.append(f"| {er['code']} | {nome} | {m['iou']} | {m['iou_built']} | {m['pred_km2']} | {m['obs_km2']} |")
+    sm = results["summary"]
+    lines.append("")
+    lines.append(f"Validação completa: {'sim' if sm['complete'] else 'não'} · U-Net + física supera o HAND: "
+                 f"{'sim' if sm['beats_hand'] else 'não'} · previsão {'validada' if sm['validated'] else 'provisória'}"
+                 + (f" ({'; '.join(sm['reasons'])})" if sm["reasons"] else ""))
     open(f"{a.out}/results.md", "w").write("\n".join(lines) + "\n")
     print("\n".join(lines))
 
