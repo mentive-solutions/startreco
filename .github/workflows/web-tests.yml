@@ -1,0 +1,48 @@
+name: web-tests
+# Testes de ponta a ponta do site (Playwright, desktop e celular) e Lighthouse no perfil de celular.
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/web-tests.yml"]
+  pull_request:
+    paths: ["web/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+        env: { CI: "1" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: playwright-report, path: web/playwright-report, retention-days: 14 }
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund && npm run build
+      - name: Lighthouse (celular)
+        run: npx --yes @lhci/cli@0.15.x autorun
+      - name: Resumo
+        if: always()
+        run: |
+          for f in lighthouse/*.json; do
+            [ "$(basename "$f")" = manifest.json ] && continue
+            node -e "const r=require('./'+process.argv[1]);const c=r.categories;console.log(Object.keys(c).map(k=>k+': '+Math.round(c[k].score*100)).join(' | '));const a=r.audits;console.log('LCP',a['largest-contentful-paint'].displayValue,'| peso',a['total-byte-weight'].displayValue)" "$f" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: lighthouse, path: web/lighthouse, retention-days: 14 }

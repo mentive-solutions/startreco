@@ -9,3 +9,6 @@ out/
 __pycache__/
 .pytest_cache/
 .venv/
+web/playwright-report/
+web/test-results/
+web/lighthouse/

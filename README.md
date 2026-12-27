@@ -33,3 +33,13 @@ cd web && npm install && npm run dev
 Copernicus DEM GLO-90 (ESA), ESA WorldCover 2021 (CC BY 4.0), ISRIC SoilGrids 2.0 (CC BY 4.0), JRC Global
 Surface Water, Copernicus Emergency Management Service (validação), Open-Meteo (CC BY 4.0), IBGE,
 OpenStreetMap (ODbL). Licenças e limites conhecidos na página Sobre do site. Plano técnico: Notion, MENTIVE - StarTreco > Plano v2.
+
+## Testes do site
+
+```bash
+cd web && npm install && npx playwright install chromium
+npx playwright test        # e2e/: desktop e celular, com IBGE, Open-Meteo, mapa e previsão simulados
+npm run lighthouse         # Lighthouse no perfil de celular (relatório em web/lighthouse/)
+```
+
+No GitHub, o workflow `web-tests` roda os dois a cada push em `web/`.

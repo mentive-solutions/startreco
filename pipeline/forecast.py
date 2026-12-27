@@ -195,7 +195,9 @@ def summarize(cls, area_km2, regions):
             key = codes[int(i)]
             if tipo == "estados":
                 key = UF_SIGLA.get(key, key)
-            if t > 0:
+            # municípios sem área com ameaça ficam fora (o site lê ausente como zero): o resumo do dia cai
+            # de ~220 kB para ~40 kB
+            if t > 0 and (tipo == "estados" or a > 0):
                 d[key] = dict(area_km2=round(float(a), 2), frac=round(float(a / t), 6))
         res[tipo] = d
     return res
@@ -346,7 +348,7 @@ def main():
         summ = summarize(cls, area, regions)
         summ["brasil"] = dict(area_km2=round(float((area * (cls > 0)).sum()), 2),
                               chuva_max_mm=round(float(rain[:, dates.index(date)].max()), 1))
-        json.dump(summ, open(f"{a.out}/{date}.json", "w"), ensure_ascii=False)
+        json.dump(summ, open(f"{a.out}/{date}.json", "w"), ensure_ascii=False, separators=(",", ":"))
         days.append(dict(date=date, image=f"{date}.png", parts=parts, summary=f"{date}.json"))
         log.info("%s: %.1f km² com ameaça", date, summ["brasil"]["area_km2"])
     w, s, e, n = GRID.bounds[0], GRID.bounds[1], GRID.bounds[2], GRID.bounds[3]

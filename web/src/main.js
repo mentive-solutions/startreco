@@ -67,7 +67,15 @@ async function escolherRegiao(texto) {
   const r = estado.regioes.get(texto.trim().toLowerCase());
   if (!r) { $('regiao-info').textContent = 'Região não encontrada. Escolha um nome da lista.'; return; }
   $('regiao-info').textContent = `Carregando ${r.nome}…`;
-  const geo = await fetch(`${IBGE}/v3/malhas/${r.tipo}/${r.id}?formato=application/vnd.geo+json&qualidade=minima`).then((x) => x.json());
+  let geo;
+  try {
+    const resp = await fetch(`${IBGE}/v3/malhas/${r.tipo}/${r.id}?formato=application/vnd.geo+json&qualidade=minima`);
+    if (!resp.ok) throw new Error(resp.status);
+    geo = await resp.json();
+  } catch (e) {
+    $('regiao-info').textContent = `Não consegui carregar o contorno de ${r.nome} no IBGE agora. Tente de novo em instantes.`;
+    return;
+  }
   const caixa = bbox(geo);
   if (mapa.getSource('regiao')) mapa.getSource('regiao').setData(geo);
   else {
@@ -78,6 +86,7 @@ async function escolherRegiao(texto) {
   const lon = (caixa[0] + caixa[2]) / 2, lat = (caixa[1] + caixa[3]) / 2;
   estado.regiao = { ...r, lon, lat };
   await Promise.all([carregarChuva(lat, lon), carregarResumos()]);
+  atualizar();
 }
 
 function bbox(geo) {
@@ -149,8 +158,10 @@ async function carregarResumos() {
 }
 function chaveRegiao(r) { return r.tipo === 'estados' ? r.sigla : String(r.id); }
 function valorRegiao(resumo, r) {
-  const v = resumo && resumo[r.tipo] && resumo[r.tipo][chaveRegiao(r)];
-  return v ? { area: v.area_km2, pct: v.frac * 100 } : null;
+  if (!resumo || !resumo[r.tipo]) return null;
+  const v = resumo[r.tipo][chaveRegiao(r)];
+  // a previsão só grava municípios com área > 0: ausente no resumo do dia = nenhuma área com ameaça
+  return v ? { area: v.area_km2, pct: v.frac * 100 } : { area: 0, pct: 0 };
 }
 function serieRegiao() {
   const out = new Map();
@@ -309,4 +320,9 @@ $('grafico').addEventListener('click', (e) => {
 $('baixar-csv').addEventListener('click', baixarCsv);
 
 carregarRegioes();
-mapa.on('load', async () => { await carregarManifest(); atualizar(); });
+mapa.on('load', async () => {
+  await carregarManifest();
+  if (estado.regiao) await carregarResumos(); // região escolhida antes de o mapa terminar de carregar
+  atualizar();
+});
+window.addEventListener('error', (e) => console.error('erro no site:', e.message));

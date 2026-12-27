@@ -128,3 +128,13 @@ def test_fetch_rain_gives_up_with_reason():
             return R()
     with pytest.raises(RuntimeError, match="429"):
         fc.fetch_rain([(0, 0, -30.0, -51.0)], days=1, session=S(), pause=0, wait=0)
+
+
+def test_summarize_omits_municipios_without_threat():
+    import numpy as np
+    cls = np.array([[1, 0], [0, 0]], np.uint8); area = np.ones((2, 2), np.float32)
+    est = (np.array([[1, 1], [1, 1]], np.int32), {1: "43"})
+    mun = (np.array([[1, 2], [2, 2]], np.int32), {1: "4314902", 2: "4300000"})
+    s = fc.summarize(cls, area, {"estados": est, "municipios": mun})
+    assert s["estados"]["RS"]["area_km2"] == 1.0
+    assert list(s["municipios"]) == ["4314902"]
