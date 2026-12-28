@@ -28,6 +28,7 @@ COARSE = 0.75         # graus; ~1,5 mil pontos em terra (0,5° dava ~5 mil e est
 BATCH = 50            # coordenadas por chamada; o Open-Meteo conta cada coordenada como uma chamada
 PAUSE = 8.0           # segundos entre lotes: ~50 pontos × peso ~1,5 a cada 8 s ≈ 560/min, abaixo das 600/min da API gratuita
 ACC_DAYS = 5          # janela de chuva acumulada para o escoamento
+PERIOD_DAYS = 10      # resumo fixo dos próximos 10 dias (navegação por estado, região e cidade)
 STORE_FRAC = 0.25     # fração do escoamento a montante que vira volume de inundação (calibrar)
 PAST_DAYS = ACC_DAYS - 1  # dias observados recentes (past_days do Open-Meteo) para o acumulado do 1º dia
 WATER_MAX = 0.5       # pixel com mais que esta fração de água permanente (WorldCover) não recebe ameaça
@@ -179,7 +180,7 @@ def region_rasters(grid=GRID):
     import requests
     from rasterio.features import rasterize
     out = {}
-    for tipo, intra in (("estados", "UF"), ("municipios", "municipio")):
+    for tipo, intra in (("estados", "UF"), ("regioes_intermediarias", "regiao-intermediaria"), ("municipios", "municipio")):
         try:
             j = requests.get(IBGE_MALHAS, params=dict(formato="application/vnd.geo+json", intrarregiao=intra,
                                                        qualidade="minima"), timeout=180).json()
@@ -213,7 +214,7 @@ def summarize(cls, area_km2, regions):
                 key = UF_SIGLA.get(key, key)
             # municípios sem área com ameaça ficam fora (o site lê ausente como zero): o resumo do dia cai
             # de ~220 kB para ~40 kB
-            if t > 0 and (tipo == "estados" or a > 0):
+            if t > 0 and (tipo != "municipios" or a > 0):
                 d[key] = dict(area_km2=round(float(a), 2), frac=round(float(a / t), 6))
         res[tipo] = d
     return res
@@ -295,6 +296,19 @@ def water_mask(lc_water, max_frac=WATER_MAX):
     return np.nan_to_num(lc_water, nan=0.0) > max_frac
 
 
+class PeriodMax:
+    """Junta as classes dos primeiros `n` dias: cada pixel fica com a maior classe que teve no período
+    (onde a água chega em algum dos próximos n dias)."""
+    def __init__(self, n=PERIOD_DAYS):
+        self.n, self.cls, self.dates = n, None, []
+
+    def add(self, date, cls):
+        if len(self.dates) >= self.n:
+            return
+        self.cls = cls.copy() if self.cls is None else np.maximum(self.cls, cls)
+        self.dates.append(date)
+
+
 def run_days(dates, rain_fine_fn, ndays, prob, cn, ph, area_km2, thresholds=(0.3, 0.5, 0.7), warmup=0, water=None):
     """Gera (data, classe, profundidade) por dia. rain_fine_fn(d) -> chuva do dia d na grade fina.
     Os primeiros `warmup` dias (chuva recente) só entram no acumulado e não são devolvidos.
@@ -357,8 +371,10 @@ def main():
     fine = lambda d: to_fine(rain[:, d], pts, len(lats), len(lons), dem.shape)
     regions = region_rasters()
     days = []
+    period = PeriodMax()
     for date, cls, depth in run_days(dates, fine, len(dates), prob, cn, ph, area, thresholds,
                                      warmup=PAST_DAYS, water=water):
+        period.add(date, cls)
         to_png(cls, f"{a.out}/{date}.png")
         parts = to_png_parts(cls, f"{a.out}/{date}")
         summ = summarize(cls, area, regions)
@@ -367,11 +383,23 @@ def main():
         json.dump(summ, open(f"{a.out}/{date}.json", "w"), ensure_ascii=False, separators=(",", ":"))
         days.append(dict(date=date, image=f"{date}.png", parts=parts, summary=f"{date}.json"))
         log.info("%s: %.1f km² com ameaça", date, summ["brasil"]["area_km2"])
+    period_info = None
+    if period.cls is not None:
+        to_png(period.cls, f"{a.out}/{PERIOD_DAYS}dias.png")
+        pparts = to_png_parts(period.cls, f"{a.out}/{PERIOD_DAYS}dias")
+        psumm = summarize(period.cls, area, regions)
+        psumm["brasil"] = dict(area_km2=round(float((area * (period.cls > 0)).sum()), 2))
+        json.dump(psumm, open(f"{a.out}/{PERIOD_DAYS}dias.json", "w"), ensure_ascii=False, separators=(",", ":"))
+        period_info = dict(days=len(period.dates), start=period.dates[0], end=period.dates[-1],
+                           image=f"{PERIOD_DAYS}dias.png", parts=pparts, summary=f"{PERIOD_DAYS}dias.json")
+        log.info("%d dias: %.1f km² com ameaça em algum dia", len(period.dates), psumm["brasil"]["area_km2"])
     w, s, e, n = GRID.bounds[0], GRID.bounds[1], GRID.bounds[2], GRID.bounds[3]
     manifest = dict(generated_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     model_version=version, provisional=provisional, provisional_reason=provisional_reason, bounds=[w, s, e, n], days=days,
                     params=dict(acc_days=ACC_DAYS, past_days=PAST_DAYS, water_max=WATER_MAX, store_frac=STORE_FRAC, coarse_deg=COARSE,
                                 class_thresholds=list(thresholds)))
+    if period_info:
+        manifest["period"] = period_info
     if info:
         manifest["model"] = {k: v for k, v in info.items() if v is not None}
     json.dump(manifest, open(f"{a.out}/manifest.json", "w"), ensure_ascii=False, indent=2)

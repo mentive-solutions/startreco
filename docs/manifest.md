@@ -22,6 +22,11 @@ workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/late
   quando existem, porque muitos celulares não aceitam texturas acima de 4096 px (a grade tem 4800 × 4740).
 - `summary` (opcional): `{ "estados": {"RS": {"area_km2": 120.5, "frac": 0.0004}}, "municipios": {"4314902": {...}} }`.
   Desde 27/12 só entram os municípios com área com ameaça > 0; município ausente = zero.
+- `summary` também traz `regioes_intermediarias` (código IBGE de 4 dígitos), sempre com todas as regiões (desde 28/12).
+- `period` (desde 28/12): resumo fixo dos próximos 10 dias para a página `navegar.html` (estado → região
+  intermediária → cidade). `{"days": 10, "start", "end", "image": "10dias.png", "parts": [...], "summary": "10dias.json"}`.
+  Cada pixel fica com a maior classe que teve em algum dos 10 primeiros dias (`PeriodMax`); o resumo tem o
+  mesmo formato do resumo diário. Sem `period` (previsão antiga), o site usa a maior área de um dia entre os 10.
 - `provisional: true` quando a camada vem só da física, sem a U-Net treinada, ou quando a última validação
   (`validate-latest/results.json`, campo `summary`) não diz que a U-Net + física supera o HAND <= 5 m numa
   mancha observada completa. `provisional_reason` diz o motivo em uma frase (desde 27/12).

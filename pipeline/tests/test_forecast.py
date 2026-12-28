@@ -164,3 +164,21 @@ def test_coarse_grid_fits_open_meteo_limits():
     k = fc.COARSE / GRID.res
     assert abs(k - round(k)) < 1e-6
     assert fc.BATCH * 1.5 * 60 / fc.PAUSE <= 600
+
+
+def test_period_max_keeps_highest_class_of_first_days():
+    import numpy as np
+    pm = fc.PeriodMax(n=2)
+    pm.add("d0", np.array([[1, 0]], np.uint8))
+    pm.add("d1", np.array([[0, 3]], np.uint8))
+    pm.add("d2", np.array([[3, 3]], np.uint8))  # fora do período
+    assert pm.cls.tolist() == [[1, 3]] and pm.dates == ["d0", "d1"]
+
+
+def test_summarize_keeps_regions_without_threat():
+    import numpy as np
+    cls = np.array([[1, 0], [0, 0]], np.uint8); area = np.ones((2, 2), np.float32)
+    ras = np.array([[1, 1], [2, 2]], np.int32)
+    out = fc.summarize(cls, area, {"regioes_intermediarias": (ras, {1: "4301", 2: "4302"}), "municipios": (ras, {1: "1", 2: "2"})})
+    assert set(out["regioes_intermediarias"]) == {"4301", "4302"}
+    assert set(out["municipios"]) == {"1"}

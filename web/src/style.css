@@ -39,3 +39,16 @@ main { position:relative; flex:1; min-height:0; }
 .baixar { margin-top:6px; padding:6px 10px; border:1px solid var(--borda); border-radius:8px; background:#fff; cursor:pointer; font-size:.8rem; }
 @media (max-width: 600px) { .top-municipios { max-height:60px; } }
 @media (max-width: 600px) { .painel { bottom:12px; padding:10px; max-height:58vh; overflow:auto; } #grafico { height:80px; } }
+/* navegar.html: estado → região → cidade */
+.trilha { display:flex; flex-wrap:wrap; gap:4px; align-items:center; font-size:.85rem; margin-bottom:6px; }
+.trilha button { background:none; border:0; padding:0; font:inherit; color:var(--azul); }
+.trilha button { cursor:pointer; text-decoration:underline; }
+.trilha .trilha-passo::before { content:'›'; color:var(--suave); margin:0 4px; }
+.escolhas { display:grid; grid-template-columns:1fr; gap:4px; }
+.escolhas label { display:flex; justify-content:space-between; align-items:center; gap:8px; font-weight:600; }
+.escolhas select { flex:1; max-width:240px; padding:6px; border-radius:8px; border:1px solid var(--borda); font-size:.9rem; }
+.resultado { margin-top:6px; }
+.res-titulo { margin:0; font-weight:700; }
+.res-area { margin:2px 0; font-size:1.05rem; }
+@media (max-width: 600px) { .escolhas select { max-width:none; } }
+a.link-sobre { text-decoration:none; display:inline-block; }

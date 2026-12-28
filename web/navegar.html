@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>StarTreco · Inundação nos próximos 10 dias por cidade</title>
+  <meta name="description" content="Protótipo da Mentive: escolha o estado, a região e a cidade para ver quanto a chuva prevista dos próximos 10 dias pode inundar." />
+</head>
+<body class="nav">
+  <header class="topo">
+    <div class="marca"><strong>StarTreco</strong> <span>inundação nos próximos 10 dias · protótipo</span>
+      <a class="link-sobre" href="./">Linha do tempo por dia</a></div>
+  </header>
+  <main>
+    <div id="mapa" role="region" aria-label="Mapa do Brasil: escolha um estado, depois uma região e uma cidade"></div>
+    <section class="painel" aria-live="polite">
+      <nav class="trilha" aria-label="Onde você está">
+        <button id="voltar-brasil" type="button">Brasil</button>
+        <button id="trilha-estado" class="trilha-passo" type="button" hidden></button>
+        <button id="trilha-regiao" class="trilha-passo" type="button" hidden></button>
+        <button id="trilha-cidade" class="trilha-passo" type="button" hidden></button>
+      </nav>
+      <div class="escolhas">
+        <label>Estado <select id="sel-estado"><option value="">Escolha o estado</option></select></label>
+        <label>Região <select id="sel-regiao" disabled><option value="">Escolha a região</option></select></label>
+        <label>Cidade <select id="sel-cidade" disabled><option value="">Escolha a cidade</option></select></label>
+      </div>
+      <p id="passo" class="regiao-info">Toque num estado no mapa ou escolha na lista.</p>
+      <div id="resultado" class="resultado" hidden>
+        <p id="res-titulo" class="res-titulo"></p>
+        <p id="res-area" class="res-area"></p>
+        <p id="res-chuva" class="regiao-info"></p>
+        <ol id="res-cidades" class="top-municipios" hidden aria-label="Cidades com mais área com ameaça nos 10 dias"></ol>
+      </div>
+      <div id="camada-info" class="camada-info"></div>
+      <p id="provisorio" class="provisorio" hidden></p>
+      <div class="legenda" id="legenda" hidden>
+        <span><i style="background:#fde68a"></i>baixa</span>
+        <span><i style="background:#f59e0b"></i>média</span>
+        <span><i style="background:#b91c1c"></i>alta</span>
+        <small>ameaça de inundação em algum dos 10 dias</small>
+      </div>
+      <p class="aviso" role="note">Protótipo em teste. Não substitui os alertas da Defesa Civil: em caso de emergência, ligue 199.</p>
+      <details class="creditos"><summary>Fontes e créditos</summary>
+        <p>Chuva prevista: Open-Meteo. Limites e regiões: IBGE. Mapa base: © colaboradores do OpenStreetMap. Relevo: Copernicus DEM GLO-90 (ESA). Cobertura da terra: ESA WorldCover (dados Copernicus Sentinel). Solo: ISRIC SoilGrids. Água observada para treino: JRC Global Surface Water (Comissão Europeia). Validação: Copernicus Emergency Management Service.</p>
+        <p>A cor mostra as áreas que a água pode alcançar, além de 30 cm, em algum dos próximos 10 dias, combinando a suscetibilidade aprendida pela U-Net com a camada física (relevo, diques e volume de chuva da bacia).</p>
+      </details>
+    </section>
+  </main>
+  <script type="module" src="./src/navegar.js"></script>
+</body>
+</html>
