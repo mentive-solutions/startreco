@@ -138,3 +138,29 @@ def test_summarize_omits_municipios_without_threat():
     s = fc.summarize(cls, area, {"estados": est, "municipios": mun})
     assert s["estados"]["RS"]["area_km2"] == 1.0
     assert list(s["municipios"]) == ["4314902"]
+
+
+def test_get_json_429_waits_retry_after():
+    waits = []
+    class R:
+        def __init__(self, code): self.status_code, self.headers = code, {"Retry-After": "7"}
+        def raise_for_status(self): pass
+        def json(self): return {"ok": 1}
+    seq = iter([R(429), R(200)])
+    class S:
+        def get(self, url, params=None, timeout=None): return next(seq)
+    orig = fc.time.sleep
+    fc.time.sleep = waits.append
+    try:
+        assert fc._get_json(S(), {}, wait=0) == {"ok": 1}
+    finally:
+        fc.time.sleep = orig
+    assert waits == [7.0]
+
+
+def test_coarse_grid_fits_open_meteo_limits():
+    # 0,75° deve ser múltiplo inteiro do passo da grade e o lote pequeno o bastante para 600 chamadas/min
+    from startreco.grid import GRID
+    k = fc.COARSE / GRID.res
+    assert abs(k - round(k)) < 1e-6
+    assert fc.BATCH * 1.5 * 60 / fc.PAUSE <= 600

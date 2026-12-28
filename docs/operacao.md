@@ -34,6 +34,22 @@ chuvosa. Ainda é muito para um alerta: a previsão segue provisória até a val
 | 10/01 | 199 | 330.276 | área alta em todo o período, puxada pelo AM e PA |
 | 05/01 | 42 | 283.443 | área quase igual à de dias com chuva forte: o acumulado de 5 dias e as bacias grandes dominam |
 
+## Checagem final de 28/12/2026 (executor)
+
+- Release `forecast-latest`: `generated_at` 27/12 16:11 UTC, `unet-v2` (model-v2), 16 dias (27/12 a 11/01),
+  provisória (mancha observada de 47 km², mínimo 200; U-Net + física não supera o HAND ≤ 5 m por 0,02 de IoU).
+  O run agendado de 28/12 (09h UTC) ainda não tinha rodado na hora da checagem.
+- 429 do Open-Meteo: a API gratuita conta cada coordenada como uma chamada (mais peso com mais de 14 dias) e
+  limita a 600/min e 5.000/h. A grade de 0,5° (~5 mil pontos, lotes de 200 com 1 s de pausa) estourava os dois.
+  Agora: grade de 0,75° (~1,5 mil pontos), lotes de 50, 8 s entre lotes (~560/min) e, num 429, espera do
+  Retry-After ou de pelo menos 65 s. O run fica ~4 min mais longo na parte da chuva.
+- web-tests: `.legenda { display:flex }` vencia o atributo `hidden` (aviso "sem previsão" com legenda à mostra);
+  `[hidden] { display:none !important }` resolve. A troca de dia no desktop se perdia porque
+  `mapa.isStyleLoaded()` fica falso enquanto há tiles do fundo carregando (logo depois do zoom na região);
+  o site agora usa o evento `load` do mapa.
+- Lighthouse: Chrome estável pelo `browser-actions/setup-chrome`, `--headless=new`, espera de 60 s e os
+  logs de `.lighthouseci` no artefato, para ver o motivo se o Run #1 falhar de novo.
+
 ## Checklist diário
 
 1. Actions → `forecast`: o run das 06h passou? Se falhou com "Open-Meteo falhou 6 vezes", rodar de novo à mão.

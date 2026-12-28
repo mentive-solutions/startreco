@@ -12,7 +12,7 @@ const MANIFEST_URL = './forecast/latest/manifest.json';
 // PNG transparente de 1×1, para criar as camadas antes da primeira imagem.
 const VAZIO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
-const estado = { regioes: new Map(), nomes: new Map(), resumos: new Map(), chuva: null, manifest: null, dia: 0 };
+const estado = { regioes: new Map(), nomes: new Map(), resumos: new Map(), chuva: null, manifest: null, dia: 0, mapaPronto: false };
 
 const mapa = new maplibregl.Map({
   container: 'mapa',
@@ -265,7 +265,9 @@ function camadasDo(b) { return (mapa.getStyle().layers || []).filter((l) => l.id
 
 function mostrarCamada() {
   const m = estado.manifest;
-  if (!m || !mapa.isStyleLoaded()) return;
+  // isStyleLoaded() fica falso enquanto houver tiles do fundo carregando (ex.: logo depois do zoom na
+  // região), e a troca de dia era perdida; o estilo daqui é fixo, então basta o evento load do mapa.
+  if (!m || !estado.mapaPronto) return;
   const alvo = isoDia(dataDoDia(estado.dia));
   const dia = m.days.find((d) => d.date === alvo);
   if (!dia) { $('camada-info').textContent = `Ainda não há camada de inundação para ${fmtDia(dataDoDia(estado.dia))}.`; setVisivel(false); return; }
@@ -325,6 +327,7 @@ $('baixar-csv').addEventListener('click', baixarCsv);
 
 carregarRegioes();
 mapa.on('load', async () => {
+  estado.mapaPronto = true;
   await carregarManifest();
   if (estado.regiao) await carregarResumos(); // região escolhida antes de o mapa terminar de carregar
   atualizar();

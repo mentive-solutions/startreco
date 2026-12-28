@@ -3,18 +3,48 @@
     "collect": {
       "startServerCommand": "npx vite preview --host 127.0.0.1 --port 4173 --strictPort",
       "startServerReadyPattern": "4173",
-      "url": ["http://127.0.0.1:4173/"],
+      "url": [
+        "http://127.0.0.1:4173/"
+      ],
       "numberOfRuns": 3,
-      "settings": { "preset": "mobile", "chromeFlags": "--no-sandbox --enable-unsafe-swiftshader" }
+      "settings": {
+        "preset": "mobile",
+        "chromeFlags": "--no-sandbox --headless=new --disable-dev-shm-usage --enable-unsafe-swiftshader",
+        "maxWaitForLoad": 60000
+      },
+      "startServerReadyTimeout": 60000
     },
     "assert": {
       "assertions": {
-        "categories:performance": ["warn", { "minScore": 0.6 }],
-        "categories:accessibility": ["error", { "minScore": 0.9 }],
-        "total-byte-weight": ["warn", { "maxNumericValue": 3000000 }],
-        "largest-contentful-paint": ["warn", { "maxNumericValue": 4000 }]
+        "categories:performance": [
+          "warn",
+          {
+            "minScore": 0.6
+          }
+        ],
+        "categories:accessibility": [
+          "error",
+          {
+            "minScore": 0.9
+          }
+        ],
+        "total-byte-weight": [
+          "warn",
+          {
+            "maxNumericValue": 3000000
+          }
+        ],
+        "largest-contentful-paint": [
+          "warn",
+          {
+            "maxNumericValue": 4000
+          }
+        ]
       }
     },
-    "upload": { "target": "filesystem", "outputDir": "lighthouse" }
+    "upload": {
+      "target": "filesystem",
+      "outputDir": "lighthouse"
+    }
   }
 }

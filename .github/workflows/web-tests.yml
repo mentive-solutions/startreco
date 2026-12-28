@@ -34,15 +34,19 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm install --no-audit --no-fund && npm run build
+      - name: Chrome estável para o Lighthouse
+        id: chrome
+        uses: browser-actions/setup-chrome@v1
       - name: Lighthouse (celular)
+        env: { CHROME_PATH: "${{ steps.chrome.outputs.chrome-path }}" }
         run: npx --yes @lhci/cli@0.15.x autorun
       - name: Resumo
         if: always()
         run: |
           for f in lighthouse/*.json; do
-            [ "$(basename "$f")" = manifest.json ] && continue
+            [ -f "$f" ] && [ "$(basename "$f")" != manifest.json ] || continue
             node -e "const r=require('./'+process.argv[1]);const c=r.categories;console.log(Object.keys(c).map(k=>k+': '+Math.round(c[k].score*100)).join(' | '));const a=r.audits;console.log('LCP',a['largest-contentful-paint'].displayValue,'| peso',a['total-byte-weight'].displayValue)" "$f" | tee -a "$GITHUB_STEP_SUMMARY"
           done
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: lighthouse, path: web/lighthouse, retention-days: 14 }
+        with: { name: lighthouse, path: "web/lighthouse\nweb/.lighthouseci", retention-days: 14, include-hidden-files: true }

@@ -24,8 +24,9 @@ from startreco import physics
 log = logging.getLogger("forecast")
 OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
 IBGE_MALHAS = "https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR"
-COARSE = 0.5          # graus; ~5 mil pontos em terra, dentro do limite diário da API gratuita
-BATCH = 200           # coordenadas por chamada
+COARSE = 0.75         # graus; ~1,5 mil pontos em terra (0,5° dava ~5 mil e estourava o limite por hora/minuto)
+BATCH = 50            # coordenadas por chamada; o Open-Meteo conta cada coordenada como uma chamada
+PAUSE = 8.0           # segundos entre lotes: ~50 pontos × peso ~1,5 a cada 8 s ≈ 560/min, abaixo das 600/min da API gratuita
 ACC_DAYS = 5          # janela de chuva acumulada para o escoamento
 STORE_FRAC = 0.25     # fração do escoamento a montante que vira volume de inundação (calibrar)
 PAST_DAYS = ACC_DAYS - 1  # dias observados recentes (past_days do Open-Meteo) para o acumulado do 1º dia
@@ -54,27 +55,41 @@ def coarse_points(dem, step=COARSE, grid=GRID):
     return pts, lats, lons
 
 
+def _retry_after(r, default):
+    """Segundos do cabeçalho Retry-After, se vier; senão o padrão."""
+    try:
+        return max(float((getattr(r, "headers", None) or {}).get("Retry-After")), 0.0)
+    except (TypeError, ValueError):
+        return default
+
+
 def _get_json(s, params, tries=6, wait=30.0):
     """GET no Open-Meteo com novas tentativas em 429 (limite), 5xx e falha de rede; espera crescente.
-    Depois da última tentativa, erro com o motivo (antes, um 429 repetido virava erro de JSON)."""
+    Num 429, espera pelo menos a janela de 1 minuto da API (ou o Retry-After). Depois da última
+    tentativa, erro com o motivo (antes, um 429 repetido virava erro de JSON)."""
     import requests
     last = None
     for tent in range(tries):
+        pausa = wait * (tent + 1)
         try:
             r = s.get(OPEN_METEO, params=params, timeout=120)
-            if r.status_code == 429 or r.status_code >= 500:
+            if r.status_code == 429:
+                last = "HTTP 429"
+                pausa = max(pausa, _retry_after(r, 2 * wait + 5))
+            elif r.status_code >= 500:
                 last = f"HTTP {r.status_code}"
             else:
                 r.raise_for_status()
                 return r.json()
         except (requests.ConnectionError, requests.Timeout) as e:
             last = f"{type(e).__name__}: {e}"
-        log.warning("Open-Meteo: %s (tentativa %d de %d)", last, tent + 1, tries)
-        time.sleep(wait * (tent + 1))
+        log.warning("Open-Meteo: %s (tentativa %d de %d, nova tentativa em %.0f s)", last, tent + 1, tries, pausa)
+        if tent + 1 < tries:
+            time.sleep(pausa)
     raise RuntimeError(f"Open-Meteo falhou {tries} vezes: {last}")
 
 
-def fetch_rain(pts, days=16, batch=BATCH, pause=1.0, session=None, past_days=0, wait=30.0):
+def fetch_rain(pts, days=16, batch=BATCH, pause=PAUSE, session=None, past_days=0, wait=30.0):
     """Chuva diária (mm) por ponto: devolve (datas, matriz pontos × dias). Com past_days, as primeiras
     colunas são os dias recentes (estimativa do Open-Meteo), antes de hoje."""
     import requests
@@ -91,7 +106,8 @@ def fetch_rain(pts, days=16, batch=BATCH, pause=1.0, session=None, past_days=0, 
             v = [x if x is not None else 0.0 for x in item["daily"]["precipitation_sum"]]
             out[k + i, :len(v)] = v
             dates = dates or item["daily"]["time"]
-        time.sleep(pause)
+        if k + batch < len(pts):
+            time.sleep(pause)
     return dates, out
 
 
