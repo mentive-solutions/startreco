@@ -93,6 +93,20 @@ def test_aterro_nao_zera_o_hand_a_montante():
     assert h[56, 34] >= 4.0  # 4 colunas (4 m) ao lado do rio, logo acima do aterro
 
 
+def test_guia_leva_o_rio_ao_leito_mapeado_sem_mudar_o_hand():
+    """Numa planície lisa o relevo não diz onde é o leito: vale o rio mapeado. O rebaixo não entra na cota."""
+    pytest.importorskip("pyflwdir")
+    r, c = np.mgrid[0:80, 0:61]
+    dem = (50.0 - 0.1 * r).astype(np.float32); g = _grid(*dem.shape)
+    guia = np.zeros_like(dem); guia[:, 20] = 3.0
+    flw, d8 = hydro30.flow(dem, g, guia)
+    acc = hydro30.accumulate(flw, None, hydro30.cell_area_km2(g), np.isfinite(dem))
+    rio = acc >= 0.2 * acc.max()
+    assert rio[40:79, 20].all() and rio[40:79].sum() == 39
+    h = hydro30.hand(flw, d8, dem, rio, g)
+    assert h[60, 10:31].max() <= 1.0 + 1e-3  # 10 colunas em diagonal descem 1 m; com o rebaixo dariam 4 m
+
+
 def test_mar_fica_sem_dado_e_bacia_fecha_no_exutorio():
     pytest.importorskip("pyflwdir")
     dem = _vale(); dem[70:, :] = np.nan

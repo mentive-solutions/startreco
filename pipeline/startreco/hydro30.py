@@ -1,8 +1,9 @@
 """Drenagem na grade de 30 m com o pyflwdir (o pysheds do hydro.py não aguenta 235 milhões de pixels).
 
-Mesmas camadas do hydro.py: área a montante, HAND, declividade e médias a montante. Diferença no HAND: a
-altura é medida no relevo original, contra o perfil do rio ajustado para só descer. No relevo com as
-depressões preenchidas, tudo que fica acima de um aterro ou ponte teria HAND zero.
+Mesmas camadas do hydro.py: área a montante, HAND, declividade e médias a montante. Diferenças: o fluxo
+atravessa aterros e pontes pelo fundo do vale e pode ser guiado por rios mapeados; o HAND é medido no relevo
+original, contra o perfil do rio ajustado para só descer. No relevo com as depressões preenchidas, tudo que
+fica acima de um aterro ou ponte teria HAND zero.
 """
 import logging
 import numba
@@ -92,10 +93,13 @@ def _d8_carve(z, land):
     return d8
 
 
-def flow(dem, grid):
-    """Direção de fluxo D8. Devolve (FlwdirRaster, d8 uint8 no padrão ESRI, 0 = saída, 247 = sem dado)."""
+def flow(dem, grid, guia=None):
+    """Direção de fluxo D8. Devolve (FlwdirRaster, d8 uint8 no padrão ESRI, 0 = saída, 247 = sem dado).
+    guia: metros a rebaixar nos rios mapeados, só para decidir a direção (na planície o relevo não define o leito)."""
     land = np.isfinite(dem)
     z = np.where(land, dem, 0.0).astype(np.float32)
+    if guia is not None:
+        z -= guia
     z -= z.min(); z *= 100
     d8 = _d8_carve(np.rint(z, out=z).astype(np.int32), land)
     return raster(d8, grid), d8
@@ -114,6 +118,17 @@ def accumulate(flw, values, area_row, land):
     return flw.accuflux(w, nodata=NODATA)
 
 
+@numba.njit(cache=True)
+def _hand(ds, seq, stream, z):
+    """Altura acima do primeiro rio no caminho da água (ou da saída, se não houver rio). seq vai da foz para a nascente."""
+    base = np.zeros(z.size, np.float32)
+    out = np.full(z.size, np.float32(np.nan))
+    for i in seq:
+        base[i] = z[i] if stream[i] or ds[i] == i else base[ds[i]]
+        out[i] = max(z[i] - base[i], np.float32(0))
+    return out
+
+
 def hand(flw, d8, dem, stream, grid):
     """Altura (m) de cada pixel acima do rio em que ele deságua, no relevo original."""
     sub = raster(np.where(stream, d8, np.uint8(D8_NODATA)), grid)  # só os rios
@@ -121,9 +136,7 @@ def hand(flw, d8, dem, stream, grid):
     adj = sub.dem_adjust(z)
     z[stream] = adj[stream]
     del adj, sub
-    h = flw.hand(stream, z).astype(np.float32)
-    h[~np.isfinite(dem)] = np.nan
-    return np.maximum(h, 0.0, out=h)
+    return _hand(flw.idxs_ds, flw.idxs_seq, stream.ravel(), z.ravel()).reshape(dem.shape)
 
 
 def outlet(acc, grid, lon, lat, raio_km=8.0):
