@@ -27,6 +27,20 @@ def test_train_synthetic(tmp_path):
     for f in ("model.pt", "model.onnx", "metrics.json", "norm.json"):
         assert (out / f).exists()
     assert m["onnx_max_abs_err"] < 1e-3 and np.isfinite(m["val"]["loss"]) and "guaiba" in m
+    assert m["device"] == "cpu"  # padrão: o workflow train do Actions não tem GPU
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="sem GPU")
+def test_train_synthetic_cuda(tmp_path):
+    """Mesmo treino na GPU, com alvo binário e peso nos positivos (o caminho do unet-v2)."""
+    import train as tr
+    data, out = tmp_path / "data", tmp_path / "model"
+    data.mkdir(); _fake_dataset(str(data))
+    m = tr.train(str(data), str(out), epochs=2, hours=0.05, bs=4, base=4, levels=2, threads=1, binary=True,
+                 pos_weight=3.0, select="iou", device="cuda")
+    assert m["device"] == "cuda" and m["onnx_max_abs_err"] < 1e-3 and np.isfinite(m["val"]["loss"])
+    sd = torch.load(out / "model.pt", map_location="cpu")  # o modelo da GPU abre numa máquina sem GPU
+    assert all(v.device.type == "cpu" for v in sd.values())
 
 
 def test_auc_basic():
