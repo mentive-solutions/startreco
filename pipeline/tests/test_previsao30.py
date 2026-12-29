@@ -74,6 +74,14 @@ def test_regua_fora_do_ar_ou_quebrada_fica_de_fora():
     q, h, usadas = pv.reguas(motor(), d, Sessao(vazao=1e5, nivel=9999), **k); assert np.isnan(q).all() and np.isnan(h).all() and usadas == []
 
 
+def test_ana_fora_do_ar_nao_prende_a_previsao():
+    m = dict(motor(), codigos=np.array(["1", "2", "3", "4", "5"]), maximos=np.full(5, 1000.0), escala=np.ones(5)); s = Sessao(fora=("1", "2", "3", "4", "5", *pv.REGUAS_LAGO))
+    q, h, usadas = pv.reguas(m, DIAS[-15:-10], s, pausa=0, vezes=2, espera=0)
+    assert np.isnan(q).all() and np.isnan(h).all() and usadas == [] and len(s.pedidos) == 2 * pv.DESISTE
+    s = Sessao(fora=("1", "2", "4", "5")); q, h, _ = pv.reguas(m, DIAS[-15:-10], s, pausa=0, vezes=2, espera=0)  # uma que responde zera a conta
+    assert np.isfinite(q[:, 2]).all() and np.isfinite(h).all()
+
+
 def test_previsao_usa_a_chuva_que_vem_e_a_regua():
     m = motor(); seco = np.full((len(DIAS), 2), 2.0); cheia = seco.copy(); cheia[-9:-7] = 120; sem = (np.full((20, 2), np.nan), np.full(20, np.nan))
     a, b = pv.preve(m, DIAS, seco, *sem), pv.preve(m, DIAS, cheia, *sem)

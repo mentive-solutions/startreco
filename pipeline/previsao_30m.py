@@ -19,6 +19,7 @@ OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
 ANA = "http://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos"
 PASSADO, DIAS = 92, 10    # o Open-Meteo devolve no máximo 92 dias passados
 DIAS_REGUA = 20           # dias de medida que entram: com 15 a previsão já é a mesma que com 92
+DESISTE = 3               # réguas seguidas sem resposta
 LEITURAS_MIN = 6          # leituras num dia para valer a média
 VEZES_MAXIMO = 1.5        # vazão acima disto vezes a maior já medida no posto é defeito do sensor
 # Réguas do Guaíba em Porto Alegre, na ordem de uso, e quanto somar (m) para ficar na referência da 87450005, a da calibração, que não
@@ -30,13 +31,13 @@ NOMES = {"86510000": "Taquari em Muçum", "87380000": "Sinos em Campo Bom", "871
 
 
 # ---------- dados do dia ----------
-def busca(url, params, sessao=None, vezes=5, espera=10.0):
+def busca(url, params, sessao=None, vezes=5, espera=10.0, timeout=90):
     """GET com novas tentativas em falha de rede, limite de pedidos (429) e erro do servidor."""
     import requests
     s = sessao or requests
     for k in range(vezes):
         try:
-            r = s.get(url, params=params, timeout=90)
+            r = s.get(url, params=params, timeout=timeout)
             if r.status_code == 200:
                 return r
             motivo = f"HTTP {r.status_code}"
@@ -76,12 +77,19 @@ def telemetria(cod, campo, dias, sessao=None, **k):
 
 def reguas(m, dias, sessao=None, pausa=2.0, **k):
     """Medidas dos dias: vazão (dias, postos) já na área do trecho, nível do lago (dias,) em m e a lista do que entrou. Um pedido por
-    vez: o servidor da ANA recusa vários ao mesmo tempo."""
+    vez: o servidor da ANA recusa vários ao mesmo tempo. Depois de DESISTE réguas seguidas sem resposta, o servidor está fora do ar e
+    as outras nem são pedidas."""
+    falhas = 0
+
     def pega(cod, campo):
+        nonlocal falhas
+        nada = np.full(len(dias), np.nan)
+        if falhas >= DESISTE:
+            return nada
         try:
-            return telemetria(cod, campo, dias, sessao, **k)
+            v = telemetria(cod, campo, dias, sessao, **k); falhas = 0; return v
         except RuntimeError as e:
-            log.warning("régua %s: %s", cod, e); return np.full(len(dias), np.nan)
+            falhas += 1; log.warning("régua %s: %s", cod, e); return nada
         finally:
             time.sleep(pausa)
     q, usadas = np.full((len(dias), len(m["codigos"])), np.nan), []; anota = lambda cod, nome, v: usadas.append(dict(codigo=cod, nome=nome, dias=int(np.isfinite(v).sum()), ultimo=str(dias[np.isfinite(v)][-1]))) if np.isfinite(v).any() else None
@@ -120,7 +128,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--motor", default="out/motor30/motor30.npz"); ap.add_argument("--out", default="out/previsao30")
     a = ap.parse_args(); logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s"); t0 = time.time(); m = dict(np.load(a.motor))
     dias, mm = chuva(m["xy"]); log.info("chuva de %s a %s", dias[0], dias[-1])
-    medida, nivel, usadas = reguas(m, dias[-DIAS - DIAS_REGUA:-DIAS]); log.info("%d réguas com medida", len(usadas))
+    medida, nivel, usadas = reguas(m, dias[-DIAS - DIAS_REGUA:-DIAS], vezes=3, timeout=40); log.info("%d réguas com medida", len(usadas))
     q, h = preve(m, dias, mm, medida, nivel); r = grava(a.out, m, dias, mm, q, h, usadas)
     print(json.dumps(dict(r, kb=round(os.path.getsize(f"{a.out}/niveis30.bin") / 1e3, 1), segundos=round(time.time() - t0)), ensure_ascii=False, indent=1))
 
