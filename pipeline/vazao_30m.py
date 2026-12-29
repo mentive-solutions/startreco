@@ -288,8 +288,9 @@ def comum(a):
     """Cheia comum: a que o rio tem em metade dos anos. Até ela a água fica na calha; a margem de um rio se forma mais ou
     menos nessa altura. Também grava a vazão diária dos eventos de EVENTOS, para o validate_30m.py."""
     t = tabela(a); mx, ev = [], {}
-    for y, d, q in por_ano(t, np.load(f"{a.out}/chuva.npz"), *ANOS):
-        if y > ANOS[0]:  # o primeiro ano só enche o solo e os rios
+    c = dict(np.load(f"{a.out}/chuva.npz")); inicio, fim = (int(str(x)[:4]) for x in c["d"][[0, -1]])
+    for y, d, q in por_ano(t, c, inicio, fim):
+        if y > inicio:  # o primeiro ano só enche o solo e os rios
             mx.append(q.max(0))
         for e, (i, f) in EVENTOS.items():
             k = (d >= D64(i)) & (d <= D64(f))
@@ -322,7 +323,10 @@ ETAPAS = dict(chuva=chuva, postos=postos, onda=onda, regua=regua, calibrar=calib
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("etapa", choices=list(ETAPAS)); ap.add_argument("--fisica", default="out/fisica30"); ap.add_argument("--out", default="out/vazao30")
+    ap.add_argument("--param", help="parametros.json de uma calibração, para testar no lugar de vazao30.PARAM")
     a = ap.parse_args(); logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s"); os.makedirs(a.out, exist_ok=True)
+    if a.param:
+        vazao30.PARAM.update(json.load(open(a.param, encoding="utf-8"))["param"])
     with Medidor() as m:
         r = ETAPAS[a.etapa](a)
     print(json.dumps(dict(r, **m.info()), ensure_ascii=False, indent=1))
