@@ -54,3 +54,5 @@ GRID = Grid()
 # Não substitui a GRID nacional; as funções recebem uma ou outra pelo argumento `grid`.
 BLOCO = 512
 GRID_GUAIBA = Grid(west=-55.0, north=-27.9, res=1 / 3600, width=39 * BLOCO, height=23 * BLOCO)
+# Extremo sul da Bahia (rios Jucuruçu, Itanhém e Peruípe, das nascentes ao mar), o evento de teste fora do RS.
+GRID_BAHIA = Grid(west=-41.0, north=-16.2, res=1 / 3600, width=14 * BLOCO, height=13 * BLOCO)

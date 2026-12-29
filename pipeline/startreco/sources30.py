@@ -9,6 +9,7 @@ import numpy as np
 import rasterio
 from rasterio.enums import Resampling
 from rasterio.vrt import WarpedVRT
+from rasterio.warp import transform_bounds
 from rasterio.windows import Window
 from .sources import WORLDCOVER, _ew, _ns
 
@@ -21,6 +22,9 @@ WC_URL = ("/vsicurl/https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/20
           "ESA_WorldCover_10m_2021_v200_{la}{lo}_Map.tif")
 WC_DEG = 12000   # pixels por grau do WorldCover (10 m)
 SOIL250 = "/vsicurl/https://files.isric.org/soilgrids/latest/data/{v}/{v}_{d}_mean.vrt"
+GSW = "/vsicurl/https://storage.googleapis.com/global-surface-water/downloads2021/occurrence/occurrence_{lo}_{la}v1_4_2021.tif"
+S2_STAC = "https://earth-search.aws.element84.com/v1/search"
+GFM_STAC = "https://stac.eodc.eu/api/v1/search"
 
 
 def _blocks(h, w, size=1024):
@@ -43,7 +47,7 @@ def _warp_tiles(urls, grid, workers, resampling=Resampling.bilinear, missing_ok=
     for url in urls:
         try:
             with rasterio.Env(**ENV), rasterio.open(url) as src:
-                x0, y0, x1, y1 = src.bounds
+                x0, y0, x1, y1 = transform_bounds(src.crs, "EPSG:4326", *src.bounds, densify_pts=50)
         except rasterio.errors.RasterioIOError:
             if missing_ok:  # oceano: o tile não existe
                 continue
@@ -52,12 +56,13 @@ def _warp_tiles(urls, grid, workers, resampling=Resampling.bilinear, missing_ok=
         bl = [(r0 + r, c0 + c, h, w) for r, c, h, w in _blocks(r1 - r0, c1 - c0)]
         if onde is not None:
             bl = [b for b in bl if onde[b[0]:b[0] + b[2], b[1]:b[1] + b[3]].any()]
+        bl = [b for b in bl if np.isnan(out[b[0]:b[0] + b[2], b[1]:b[1] + b[3]]).any()]  # o que falta preencher
         with ThreadPoolExecutor(workers) as ex:
             for (r, c, h, w), a in ex.map(lambda b: one(url, b), bl):
                 dst = out[r:r + h, c:c + w]
                 m = np.isnan(dst) & (a > -9000) & np.isfinite(a)
                 dst[m] = a[m]
-        log.info("%s: %d blocos", os.path.basename(url), len(bl))
+        log.info("%s: %d blocos", "/".join(url.split("/")[-2:]), len(bl))
     return out
 
 
@@ -147,7 +152,7 @@ def fill_nearest(a):
 def soilgrids250(var, grid, depths=("0-5cm", "5-15cm", "15-30cm"), pad=0.1):
     """SoilGrids 2.0 (250 m), média de 0 a 30 cm ponderada pela espessura, bilinear para a grade.
     O SoilGrids não tem dado em água e em parte das cidades: usa o vizinho mais próximo, ainda a 250 m."""
-    from rasterio.warp import reproject, transform_bounds
+    from rasterio.warp import reproject
     from rasterio.windows import from_bounds
     thick = {"0-5cm": 5, "5-15cm": 10, "15-30cm": 15}
     w, s, e, n = grid.bounds
@@ -176,3 +181,102 @@ def soilgrids250(var, grid, depths=("0-5cm", "5-15cm", "15-30cm"), pad=0.1):
     reproject(src250, out, src_transform=tr, src_crs=crs, dst_transform=grid.transform, dst_crs="EPSG:4326",
               resampling=Resampling.bilinear, src_nodata=np.nan, dst_nodata=np.nan, num_threads=8)
     return out, filled
+
+
+def gsw_occurrence(grid, workers=12):
+    """JRC Global Surface Water 1984-2021: % do tempo com água (0 a 100); NaN onde não há dado (mar aberto)."""
+    w, s, e, n = grid.bounds
+    urls = [GSW.format(lo=_ew(lo).lstrip("EW0") + _ew(lo)[0], la=_ns(la).lstrip("NS0") + _ns(la)[0])
+            for la in range(int(np.ceil(n / 10) * 10), int(np.floor(s / 10) * 10), -10)
+            for lo in range(int(np.floor(w / 10) * 10), int(np.ceil(e / 10) * 10), 10)]
+    a = _warp_tiles(urls, grid, workers, Resampling.nearest)
+    a[a > 100] = np.nan
+    return a
+
+
+def _stac(url, colecao, grid, inicio, fim):
+    import requests
+    out, corpo = [], dict(collections=[colecao], bbox=list(grid.bounds), limit=200,
+                          datetime=f"{inicio}T00:00:00Z/{fim}T23:59:59Z")
+    while url:
+        r = requests.post(url, json=corpo, timeout=120); r.raise_for_status(); j = r.json()
+        out += j["features"]
+        prox = [x for x in j.get("links", []) if x["rel"] == "next"] if j["features"] else []
+        url = prox[0]["href"] if prox else None
+        if prox:
+            corpo = {**corpo, **prox[0].get("body", {})}
+    return out
+
+
+def sentinel2_scl(grid, dia, workers=12):
+    """Classificação de cena do Sentinel-2 L2A (nuvem, sombra, água...) de um dia; 0 = sem imagem."""
+    itens = _stac(S2_STAC, "sentinel-2-l2a", grid, dia, dia)
+    a = _warp_tiles(["/vsicurl/" + f["assets"]["scl"]["href"] for f in itens], grid, workers, Resampling.nearest)
+    return np.nan_to_num(a).astype(np.uint8), [f["id"] for f in itens]
+
+
+def _baixa(url, pasta):
+    """Baixa um arquivo pequeno para a pasta, uma vez só."""
+    import requests
+    p = os.path.join(pasta, url.split("/")[-1])
+    for k in range(4):
+        if os.path.exists(p):
+            return p
+        try:
+            r = requests.get(url, timeout=(15, 90)); r.raise_for_status()
+            with open(p + ".tmp", "wb") as f:
+                f.write(r.content)
+            os.replace(p + ".tmp", p)
+        except requests.RequestException:
+            if k == 3:
+                raise
+    return p
+
+
+def gfm(grid, inicio, fim, pasta):
+    """Copernicus GFM (Sentinel-1, 20 m): cheia, água normal e área observada de todas as passagens do período.
+
+    Devolve (cheia, agua, visto, info). A cheia já vem sem a água permanente e sazonal; visto exclui a máscara em que
+    o radar não enxerga água (cidade, mata densa, encosta). info traz a área de cheia no arquivo de origem e na
+    grade, somando as cenas, para a conferência. Poucas conexões de propósito: o servidor da EODC fica lento."""
+    from rasterio.warp import transform
+    os.makedirs(pasta, exist_ok=True)
+    camadas = ("ensemble_flood_extent", "exclusion_mask", "ensemble_water_extent")
+    itens = sorted(_stac(GFM_STAC, "GFM", grid, inicio, fim), key=lambda f: f["id"])
+    with ThreadPoolExecutor(4) as ex:
+        arq = list(ex.map(lambda u: _baixa(u, pasta), [f["assets"][c]["href"] for f in itens for c in camadas]))
+    forma = (grid.height, grid.width)
+    cheia, agua, visto = (np.zeros(forma, bool) for _ in range(3))
+    km2 = ((grid.res * 111.32) ** 2 * np.cos(np.deg2rad(grid.lonlat()[1])))
+    w, s, e, n = grid.bounds
+
+    def uma(k):
+        fs = arq[3 * k:3 * k + 3]
+        with rasterio.open(fs[0]) as a, rasterio.open(fs[1]) as b:
+            z = a.read(1); m = (z == 1) & (b.read(1) == 0)
+            if not (z != 255).any():
+                return None
+            r, c = np.nonzero(m); x, y = a.transform * (c + 0.5, r + 0.5)
+            lo, la = (np.array(v) for v in transform(a.crs, "EPSG:4326", x, y)) if len(r) else (np.empty(0), np.empty(0))
+            orig = float(((lo >= w) & (lo < e) & (la > s) & (la <= n)).sum() * abs(a.transform.a * a.transform.e) / 1e6)
+            jan = grid.window(*transform_bounds(a.crs, "EPSG:4326", *a.bounds, densify_pts=50))
+        del z, m
+        r0, r1, c0, c1 = jan; v = []
+        for f in fs:
+            with rasterio.open(f) as d, WarpedVRT(d, crs="EPSG:4326", transform=grid.transform, width=grid.width,
+                                                  height=grid.height, resampling=Resampling.nearest, nodata=255) as q:
+                v.append(q.read(1, window=Window(c0, r0, c1 - c0, r1 - r0)))
+        ok = (v[0] != 255) & (v[1] == 0)
+        return (slice(r0, r1), slice(c0, c1)), ok, ok & (v[0] == 1), (v[2] == 1) & (v[0] != 1), orig
+
+    info = dict(cenas=[], cheia_km2_origem=0.0, cheia_km2_grade=0.0)
+    with ThreadPoolExecutor(3) as ex:
+        for f, t in zip(itens, ex.map(uma, range(len(itens)))):
+            if t is None:
+                continue
+            j, ok, ch, ag, orig = t
+            visto[j] |= ok; cheia[j] |= ch; agua[j] |= ag
+            info["cenas"].append(f["id"]); info["cheia_km2_origem"] += orig
+            info["cheia_km2_grade"] += float((ch.sum(1) * km2[j[0]]).sum())
+    info["passagens"] = sorted({c.split("_")[2][:8] for c in info["cenas"]})
+    return cheia, agua & ~cheia, visto, info
