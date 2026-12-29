@@ -14,10 +14,11 @@ from rasterio.windows import Window
 from .sources import WORLDCOVER, _ew, _ns
 
 log = logging.getLogger(__name__)
-ENV = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.vrt",
+ENV = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.vrt,.zip",
            GDAL_HTTP_MAX_RETRY="6", GDAL_HTTP_RETRY_DELAY="2", GDAL_HTTP_TIMEOUT="120", VSI_CACHE="TRUE")
 ANADEM = "/vsicurl/https://metadados.snirh.gov.br/files/anadem_v1_tiles/anadem_v1_{t}.tif"
 GLO30 = "/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/{n}/{n}.tif"
+FABDEM = "/vsizip//vsicurl/https://data.bris.ac.uk/datasets/s5hqmjcdj8yo2ibzi9b4ew3sn/{z}_FABDEM_V1-2.zip/{t}_FABDEM_V1-2.tif"
 WC_URL = ("/vsicurl/https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/"
           "ESA_WorldCover_10m_2021_v200_{la}{lo}_Map.tif")
 WC_DEG = 12000   # pixels por grau do WorldCover (10 m)
@@ -77,6 +78,27 @@ def glo30(grid, workers=12, onde=None):
     names = [f"Copernicus_DSM_COG_10_{_ns(la)}_00_{_ew(lo)}_00_DEM" for la in range(int(np.floor(s)), int(np.ceil(n)))
              for lo in range(int(np.floor(w)), int(np.ceil(e)))]
     return _warp_tiles([GLO30.format(n=x) for x in names], grid, workers, missing_ok=True, onde=onde)
+
+
+def fabdem(grid, pasta):
+    """FABDEM V1-2 (Bristol, CC BY-NC-SA 4.0), só para comparar com o ANADEM: nada derivado dele é publicado. Copia para
+    pasta os quadros de 1°, de dentro dos pacotes de 10° (~0,8 GB) e sem baixar o pacote."""
+    w, s, e, n = np.round(grid.bounds, 3); os.makedirs(pasta, exist_ok=True)
+
+    def quadro(la, lo):
+        t = f"{_ns(la)}{_ew(lo)}"; f = f"{pasta}/{t}.tif"; a, b = la // 10 * 10, lo // 10 * 10
+        if not os.path.exists(f):
+            with rasterio.Env(**ENV), rasterio.open(FABDEM.format(z=f"{_ns(a)}{_ew(b)}-{_ns(a + 10)}{_ew(b + 10)}", t=t)) as src:
+                v = src.read(1)  # de uma vez: ler aos pedaços descompacta o quadro de novo a cada pedaço
+                with rasterio.open(f + ".tmp", "w", driver="GTiff", height=src.height, width=src.width, count=1, dtype=v.dtype,
+                                   crs=src.crs, transform=src.transform, nodata=src.nodata, tiled=True, compress="deflate") as d:
+                    d.write(v, 1)
+            os.replace(f + ".tmp", f)
+        return f
+    with ThreadPoolExecutor(4) as ex:
+        urls = list(ex.map(lambda q: quadro(*q), [(la, lo) for la in range(int(np.floor(s)), int(np.ceil(n)))
+                                                  for lo in range(int(np.floor(w)), int(np.ceil(e)))]))
+    return _warp_tiles(urls, grid, 12)
 
 
 @numba.njit(parallel=True, cache=True)
