@@ -1,4 +1,4 @@
-# Estado técnico do StarTreco (27/12/2026)
+# Estado técnico do StarTreco (29/12/2026)
 
 Registro do que existe, para o relatório final do projeto. Repositório: https://github.com/mentive-solutions/startreco. Site:
 https://mentive-solutions.github.io/startreco/. Plano: Notion, MENTIVE - StarTreco > Plano v2.
@@ -262,44 +262,76 @@ Tempo: 14 a 178 s por etapa, com pico de 4,6 GB de RAM. Para refazer: `divisao` 
 | Critério | Resultado |
 | --- | --- |
 | Teste reservado com mais de 200 km² observados | 394,6 km² (Guaíba, Porto Alegre, Canoas e Eldorado do Sul) |
-| U-Net + física supera o HAND <= 5 m por 0,02 de IoU ou mais | 0,647 contra 0,462: +0,184 (intervalo de 95%: 0,109 a 0,267) |
+| U-Net + física supera o HAND <= 5 m por 0,02 de IoU ou mais | 0,670 contra 0,462: +0,208 (intervalo de 95%: 0,106 a 0,312) |
 | Números em `docs/model.md` e `docs/validacao.md` | sim, com o resultado por município e as falhas |
 | ONNX opset 17 conferido, suscetibilidade em `out/susc30/` | erro de 3e-6; `susc.tif`, 1 byte por pixel |
-| Testes | 79 no pipeline (23 novos) e 16 no site |
+| Testes | 94 no pipeline (38 novos) e 16 no site |
+
+O teste reservado foi medido três vezes, porque a física foi revista a pedido do Bryam depois da primeira: 0,647, 0,589 e
+0,670. Ele já não é um teste às cegas (detalhes em `docs/validacao.md`).
+
+**O que a revisão mudou na física** (`startreco/physics30.py` e `startreco/vazao30.py`):
+
+1. *Só o chão.* O ANADEM tira a vegetação, mas conta prédio como terreno. A física usa o relevo menos 0,6 da altura média
+   das construções (Google Open Buildings 2.5D). O fator saiu dos pontos cotados da prefeitura na metade sul de Porto
+   Alegre; na metade norte, que não entrou na escolha, o erro mediano caiu de +2,22 m para +0,09 m.
+2. *A água é calculada dia a dia.* Antes valia o total de 5 dias. Agora cada dia parte do estado do anterior: o solo enche,
+   evapora e escorre; a encosta entrega a água com atraso, maior no plano; o rio leva a água de trecho em trecho, da
+   nascente à foz.
+3. *A chuva da nascente alaga rio abaixo.* A onda anda a 3,5 km/h, medida entre postos do mesmo rio: 2,0 dias de Rio Pardo ao
+   Guaíba, 2,7 de Muçum e 1,0 de Campo Bom.
+4. *Onde o rio é plano ou tem curvas a água sobe mais.* A água fora da calha anda com a raiz da inclinação, medida ao longo do
+   rio. Onde anda devagar, ela se acumula.
+5. *Só alaga o que passa da cheia comum* (a mediana dos máximos de cada ano, 1996 a 2025). Até ela a água cabe na calha.
+6. *O Guaíba tem nível próprio*, com a água que chega no dia e a que a Lagoa dos Patos segura por uns 5 dias. A curva vem da
+   régua, com as vazões medidas rio acima.
+
+A mesma chuva em prazos diferentes, igual em toda a bacia, a partir do solo e dos rios de um 30 de abril comum. Área alagada
+em km² no treino e na validação (81.024 km²), por dia:
+
+| Chuva | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 200 mm em 2 dias | 31 | 853 | 1.551 | 2.393 | 2.538 | 2.371 | 1.949 | 1.359 | 578 | 148 |
+| 200 mm em 5 dias | 0 | 0 | 16 | 273 | 873 | 1.781 | 1.987 | 1.825 | 1.502 | 942 |
+| 200 mm em 10 dias | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 82 |
+
+O alarme com pouca chuva da primeira versão acabou: na quinzena de 1 a 15/02/2025, sem cheia, ela marcava cerca de 660 km², e
+agora marca 0.
 
 Decisões:
 
 - Rótulo: só a Sentinel-2 (decisão do Bryam em 29/12). A Planet/Skysat, o CEMS e o GFM só tiram pixels em dúvida da perda.
-  Contar CEMS e GFM como cheia no treino daria 0,652 em vez de 0,647 na validação: empate.
-- Relevo: fica o ANADEM. O FABDEM perde na validação e só ganha em Porto Alegre (tabela em `docs/validacao.md`).
+- Relevo: fica o ANADEM, sem os prédios. Com a física nova ele empata com o FABDEM em Porto Alegre (0,796 e 0,795) e ganha em
+  Canoas e na validação.
 - U-Net de base 16, que empatou com a de base 32.
-
-A física a 30 m (`pipeline/startreco/physics30.py`) mudou em relação à nacional. IoU da física sozinha na validação a cada
-passo, contra 0,309 do HAND <= 5 m:
-
-| Passo | Validação |
-| --- | --- |
-| Trechos entre confluências, escoamento médio da bacia a montante | 0,346 |
-| Com remanso (a água do rio principal represa os afluentes) | 0,402 |
-| Com a curva cota × volume suavizada, a várzea dos afluentes no volume e o lago como um trecho só | 0,556 |
-
-Com a fração calibrada no Sinos e no Gravataí, o lago Guaíba sobe 4,9 m. O Taquari em Lajeado e o Jacuí em Rio Pardo chegam
-ao teto da conta, 20 m acima do rio: ali o nível calculado não é confiável, só a mancha.
+- A chuva dos anos de calibração é a do NASA POWER (0,5°). Ela alisa as chuvas extremas: ver os limites em
+  `docs/validacao.md`.
 
 | Etapa | Tempo | Pico de RAM |
 | --- | --- | --- |
+| `data_static_30m.py predios` | 346 s | 2,7 GB |
 | `dataset_30m.py` | 99 s | 11,4 GB |
-| `physics_30m.py` | 100 s | 12,7 GB |
+| `physics_30m.py` | 99 s | 12,9 GB |
 | `train.py` (16 épocas, GPU) | 7,8 min | |
-| `validate_30m.py`: `susc`, `calibrar` e `testar` | 18, 14 e 13 s | 6,7 GB |
+| `vazao_30m.py`: `calibrar`; as outras etapas | 47 s; até 10 s cada | 1,4 GB |
+| `validate_30m.py`: `susc`, `calibrar`, `testar`, `eventos`, `relevos` | 13 a 43 s cada | 6,7 GB |
 
 ```powershell
 $py = ".\.venv\Scripts\python.exe"
+& $py pipeline/data_static_30m.py predios
 & $py pipeline/dataset_30m.py
 & $py pipeline/physics_30m.py
 & $py pipeline/train.py --data out/dataset30 --out out/model30 --device cuda --amp --binary --pos-weight 3 --select iou --epochs 16 --patience 99 --version unet30-v1
-& $py pipeline/validate_30m.py chuva   # depois susc, calibrar, testar e relevos
+& $py pipeline/vazao_30m.py chuva      # depois postos, onda, regua, calibrar, conferir, comum e exemplo
+& $py pipeline/validate_30m.py susc    # depois calibrar, testar, eventos e relevos
 ```
+
+As etapas `onda`, `regua` e `calibrar` só mostram os valores; quem escolhe grava em `PARAM` e `LAGO_NIVEL`, no `vazao30.py`.
+
+**Para outras regiões do Brasil.** Relevo, solo, cobertura, chuva, evaporação e altura das construções cobrem o país (o Open
+Buildings foi conferido em 16 capitais). Os postos da ANA também, mas são poucos em algumas bacias. Cada região grande precisa
+da própria calibração, e um lago ou reservatório precisa da própria régua. Os pontos cotados e a mancha da UFRGS só existem
+aqui.
 
 ### Fontes a 30 m e licenças
 | Dado | Fonte | Licença |
@@ -316,7 +348,10 @@ $py = ".\.venv\Scripts\python.exe"
 | Vale do Taquari em maio/2024 | Copernicus EMS Rapid Mapping, EMSR720 | uso livre com citação |
 | Outras cheias e Bahia | Copernicus EMS, Global Flood Monitoring (GFM), catálogo STAC da EODC, sem login | "freely and fully open access", inclusive comercial, com citação: "Contains modified Copernicus Emergency Management Service information [ano]" |
 | Água permanente | JRC Global Surface Water v1.4, 1984-2021, ocorrência acima de 75% | uso livre com citação (Pekel et al. 2016) |
-| Chuva da cheia de maio/2024 | Open-Meteo Historical (ERA5), pontos de 0,25° | CC BY 4.0 (Open-Meteo); contém dados do Copernicus Climate Change Service |
+| Chuva diária de 1995 a 2025 | NASA POWER, pontos de 0,5° | uso livre; a NASA pede a citação do projeto POWER |
+| Vazão e nível dos rios | ANA, Hidroweb (7 postos de vazão e as réguas 87450005 e 87450000 em Porto Alegre) | dado público, sem licença com nome; citar a ANA |
+| Altura das construções | Google Open Buildings 2.5D Temporal v1, 30/06/2022 | CC BY 4.0 |
+| Pontos cotados de Porto Alegre (2010) | Prefeitura de Porto Alegre | sem licença com nome: usados só para conferir o relevo, nada derivado é publicado |
 
 O FABDEM V1-2 (Universidade de Bristol, CC BY-NC-SA 4.0) foi usado só na comparação de relevos da Fase 3. Nada derivado
 dele é publicado.
@@ -325,14 +360,16 @@ dele é publicado.
 
 - O workflow `forecast` usa a Release `model-*` mais recente. O modelo de 30 m precisa de outro prefixo de tag,
   senão entra na previsão nacional.
-- **Fase 4, antes de publicar previsão a 30 m: a física alarma com pouca chuva.** Ela não desconta a água que a calha leva
-  sem transbordar. Na área de treino (75.657 km²), 50 mm uniformes em 5 dias marcariam cerca de 970 km², e a chuva de 1 a
-  15/02/2025, quinzena que não está entre as cheias levantadas na Fase 2, cerca de 630 km². Em maio/2024 são 3.350 km²
-  previstos e 3.150 observados. Proposta: descontar um escoamento de calha cheia, calibrado na validação com as outras
-  cheias do GFM e com períodos sem cheia.
-- Fase 4: o nível de um trecho depende dos trechos rio abaixo (remanso), que podem estar fora do bloco. Proposta: o Actions
-  calcula e publica o nível por trecho e dia, e o navegador faz a lâmina e as classes.
-- Fase 5: o aviso de previsão provisória precisa dizer que a área central de Porto Alegre é subestimada.
+- Fase 4: o Actions roda o balanço diário e guarda o estado de um dia para o outro (`vazao30.vazao` devolve e recebe o estado).
+  O nível de um trecho depende dos trechos rio abaixo (remanso), que podem estar fora do bloco. Proposta: publicar o nível por
+  trecho e dia; o navegador faz a lâmina e as classes. Isso troca a "chuva e escoamento por trecho" do plano.
+- Fase 4: corrigir o nível calculado com a régua da ANA do dia. É a forma de incluir barragens, comportas e bombas, que não têm
+  dado aberto para calcular, e o erro da chuva. Com o nível medido do Guaíba em maio/2024, a cheia marcada em Eldorado do Sul
+  passa de 65% para 82%.
+- Fase 4: a cheia comum e a calibração usam a chuva do NASA POWER, e a previsão, a do Open-Meteo. Conferir se as duas têm a mesma
+  média antes de publicar; se não, corrigir a do Open-Meteo.
+- Fase 5: o aviso de previsão provisória precisa dizer que as cheias extremas e o centro de Porto Alegre são subestimados, que o
+  alagamento de rua por drenagem não é calculado e que diques, muros e bombas podem mudar o resultado.
 - Na versão nacional, `physics.volume_by_reach` usa o escoamento médio dos pixels de rio do próprio trecho, não o da bacia a
   montante, e `validate.py` escolhe a melhor fração no mesmo evento em que mede. A versão de 30 m já corrige os dois.
 - Na base da UFRGS, a mancha Planet/Skysat (`rhguaiba_planet-skysat_inundacao_obs_20240506`) foi gerada com cotas do

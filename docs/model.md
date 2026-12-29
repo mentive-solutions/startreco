@@ -81,7 +81,8 @@ com a taxa de aprendizado em cosseno até o fim, lote 16, contas em bfloat16. 7,
 mesmo tempo). ONNX opset 17 conferido com o onnxruntime: erro de 3e-6 no recorte e de 0,003 na probabilidade em 8 blocos
 da bacia.
 
-Escolha do modelo, só pela validação (Sinos e Gravataí), no IoU da U-Net + física:
+Escolha do modelo, só pela validação (Sinos e Gravataí), no IoU da U-Net + física. Medida com a primeira versão da física; com a
+atual, o `unet30-v1` dá 0,684:
 
 | Modelo | Parâmetros | U-Net sozinha | U-Net + física |
 | --- | --- | --- | --- |
@@ -92,8 +93,9 @@ Escolha do modelo, só pela validação (Sinos e Gravataí), no IoU da U-Net + f
 
 - As diferenças são do tamanho da oscilação entre épocas (da segunda em diante, o IoU de validação da U-Net varia de 0,43 a 0,51): os quatro
   empatam. Ficou o melhor entre os que usam só a Sentinel-2, que também é o menor.
-- A melhor época do `unet30-v1` é a 7 de 16. A U-Net sozinha generaliza menos que a física (0,48 contra 0,56 na
-  validação); o ganho dela é tirar os riachos que a física enche sem precisar.
+- A melhor época do `unet30-v1` é a 7 de 16. A U-Net sozinha generaliza menos que a física (0,48 contra 0,65 na
+  validação); o ganho dela é tirar os riachos que a física enche sem precisar. No teste reservado ela quase não soma.
 - Suscetibilidade da bacia inteira em `out/susc30/susc.tif`: 1 byte por pixel (0 a 250; 255 fora da bacia), 12,7 MB.
+- A U-Net ainda recebe o relevo com os prédios; só a física usa o chão. Um retreino com o relevo novo não foi feito.
 - Resultado no teste reservado: `docs/validacao.md`.
 - A Release deste modelo precisa de outro prefixo de tag: o workflow `forecast` pega a `model-*` mais recente.

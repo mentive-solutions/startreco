@@ -61,18 +61,21 @@ fonte aberta: Copernicus Global Flood Monitoring (GFM, manchas observadas por Se
 
 ## Validação a 30 m na RH Guaíba (29/12/2026)
 
-`pipeline/validate_30m.py`, com `out/fisica30/` (`physics_30m.py`) e `out/susc30/` (`unet30-v1`). Rótulo: cheia de maio/2024
-vista pela Sentinel-2 (UFRGS), só onde houve observação e fora da água permanente. Chuva: maior soma de 5 dias do ERA5
-entre 20/04 e 08/05/2024, média da bacia a montante de cada trecho (203 mm de chuva, 142 mm de escoamento em média).
+`pipeline/validate_30m.py`, com `out/fisica30/` (`physics_30m.py`), `out/vazao30/` (`vazao_30m.py`) e `out/susc30/`
+(`unet30-v1`). Rótulo: cheia de maio/2024 vista pela Sentinel-2 (UFRGS), só onde houve observação e fora da água permanente. A
+água vem do balanço diário, com a chuva do NASA POWER; vale o maior nível de cada trecho até 08/05/2024, data da segunda imagem.
 
-Calibração só na validação (Sinos e Gravataí): fração 0,01 do escoamento a montante por km de rio e limiar 0,06 da U-Net.
-Depois disso, uma medida no teste reservado (Guaíba, Porto Alegre, Canoas e Eldorado do Sul), com 394,6 km² de cheia
-observada:
+### A mancha de maio/2024
+
+Calibração só na validação (Sinos e Gravataí): fator 1,414 da água na várzea e limiar 0,06 da U-Net. IoU na validação: 0,684 com
+a U-Net e a física, 0,647 só com a física, 0,483 só com a U-Net, 0,309 com o HAND <= 5 m.
+
+Teste reservado (Guaíba, Porto Alegre, Canoas e Eldorado do Sul), com 394,6 km² de cheia observada:
 
 | Método | IoU | Acerto | Precisão | IoU na cidade | Prevista (km²) |
 | --- | --- | --- | --- | --- | --- |
-| **U-Net + física** | **0,647** | 0,805 | 0,766 | 0,537 | 414,8 |
-| Só física | 0,609 | 0,741 | 0,773 | 0,470 | 378,2 |
+| **U-Net + física** | **0,670** | 0,804 | 0,801 | 0,684 | 395,9 |
+| Só física | 0,667 | 0,826 | 0,777 | 0,708 | 419,3 |
 | U-Net sozinha | 0,505 | 0,866 | 0,548 | 0,372 | 622,7 |
 | HAND <= 5 m | 0,462 | 0,912 | 0,484 | 0,510 | 743,7 |
 | HAND <= 3 m (o melhor na validação) | 0,458 | 0,735 | 0,548 | 0,272 | 528,8 |
@@ -81,48 +84,109 @@ observada:
 Acerto: parte da cheia observada que foi prevista. Precisão: parte da área prevista que inundou. Cidade: mais de 10% de
 área construída no pixel.
 
-- U-Net + física menos HAND <= 5 m: **+0,184 de IoU**, com intervalo de 95% de 0,109 a 0,267 (sorteio de 136 blocos de
-  ~5 km). O critério da Fase 3 pedia +0,02 em mais de 200 km².
-- Na validação o IoU foi 0,647, igual ao do teste.
+- U-Net + física menos HAND <= 5 m: **+0,208 de IoU**, com intervalo de 95% de 0,106 a 0,312 (sorteio de 136 blocos de ~5 km).
+  O critério da Fase 3 pedia +0,02 em mais de 200 km².
+- No teste, a U-Net quase não acrescenta à física (0,670 contra 0,667). Na validação acrescenta 0,037.
 
 Por município, em IoU:
 
 | Município | U-Net + física | HAND <= 5 m | HEC-RAS | Na cidade: U-Net + física | Na cidade: HAND <= 5 m |
 | --- | --- | --- | --- | --- | --- |
-| Porto Alegre | 0,664 | 0,660 | 0,729 | 0,395 | 0,479 |
-| Canoas | 0,823 | 0,705 | 0,769 | 0,718 | 0,578 |
-| Eldorado do Sul | 0,658 | 0,643 | 0,795 | 0,679 | 0,657 |
+| Porto Alegre | 0,781 | 0,660 | 0,729 | 0,681 | 0,479 |
+| Canoas | 0,847 | 0,705 | 0,769 | 0,757 | 0,578 |
+| Eldorado do Sul | 0,594 | 0,643 | 0,795 | 0,700 | 0,657 |
 
-O que não vai bem:
+Parte da cheia observada que foi marcada, por área:
 
-- **Porto Alegre empata com o HAND e perde dele na área construída.** O modelo não marca a faixa do Centro, do 4º Distrito
-  e do Menino Deus, que inundou. Falta também uma parte da várzea de Eldorado do Sul.
-- O HEC-RAS da UFRGS, modelo hidráulico rodado com o nível do lago já fixado em 5,50 m, vai melhor em Porto Alegre e em
-  Eldorado do Sul. Na área toda ele perde precisão.
-- É um evento só, extremo. O IoU não diz nada sobre chuvas menores (ver os cuidados em `docs/ESTADO.md`).
-- O teste não ficou totalmente às cegas em dois pontos. O erro que levou a tratar o lago como um trecho único apareceu no
-  nível irreal do lago (13 m), que fica na área de teste; a mancha observada ali não foi consultada. E a comparação de
-  relevos, abaixo, mostrou o IoU da física em Porto Alegre e Canoas antes da escolha final da U-Net; nada mudou por causa
-  dela.
-- O evento fora do RS (sul da Bahia) não foi medido: faltam as camadas estáticas de 30 m daquela região.
+| Área | Primeira versão | Agora | Agora, com o nível medido do Guaíba (5,33 m) |
+| --- | --- | --- | --- |
+| Centro Histórico | 9% | 43% | 46% |
+| 4º Distrito | 24% | 86% | 86% |
+| Menino Deus e Cidade Baixa | 19% | 31% | 52% |
+| Eldorado do Sul | | 65% | 82% |
 
-### ANADEM contra FABDEM
+**O teste foi medido três vezes e já não é às cegas.** A primeira versão deu 0,647 (chuva de 5 dias, relevo com os prédios); a
+segunda, 0,589 (balanço diário, com a água chegando ao Guaíba uma semana atrasada); esta, 0,670. As causas dos erros foram
+procuradas em Porto Alegre, dentro da área de teste. Os números da física, porém, foram escolhidos sem a mancha do teste: a onda
+e a régua com os postos da ANA, o solo com a vazão de 2006 a 2017, os prédios com os pontos cotados e o fator da várzea com o
+Sinos e o Gravataí. Uma medida às cegas pede outra cheia ou outra região.
+
+### Os rios, dia a dia
+
+Vazão calculada com a chuva contra a medida pela ANA. KGE: 1 é igual ao medido. Os anos de 2018 a 2025 não entraram no ajuste.
+
+| Posto | KGE 2006-2017 | KGE 2018-2025 | Cheia comum medida e calculada | Maio/2024 medido e calculado |
+| --- | --- | --- | --- | --- |
+| Taquari em Muçum | 0,83 | 0,69 | 5.239 e 3.884 m³/s | 13.963 e 6.769 m³/s |
+| Sinos em Campo Bom | 0,66 | 0,69 | 471 e 545 m³/s | 745 e 1.017 m³/s |
+| Caí em Barca do Caí | 0,83 | 0,86 | 884 e 873 m³/s | 1.346 e 1.780 m³/s |
+| Caí em Nova Palmira | 0,70 | 0,75 | 770 e 703 m³/s | 2.695 e 1.472 m³/s |
+| Jacuí em Dona Francisca | 0,73 | 0,73 | 2.508 e 2.552 m³/s | 3.951 e 4.849 m³/s |
+| Jacuí em Passo São Lourenço | 0,80 | 0,87 | 3.361 e 3.622 m³/s | 3.904 e 8.174 m³/s |
+| Jacuí em Rio Pardo | 0,87 | 0,80 | 4.573 e 4.514 m³/s | 9.561 e 10.435 m³/s |
+| Nível do Guaíba | 0,68 | 0,67 | 2,06 e 1,95 m | 5,33 m em 05/05 e 3,99 m em 07/05 |
+
+Alguns postos falharam em maio/2024: o maior valor medido pode não ser o pico.
+
+- Velocidade da onda: a vazão medida num posto, levada pela rede do modelo, foi comparada com a do posto seguinte. A melhor foi
+  3,5 km/h (correlação média de 0,892 em 2006-2017 e 0,900 em 2018-2025), sem usar chuva.
+- Nível do Guaíba: com a vazão medida rio acima, a curva escolhida dá 4,40 m em maio de 1941 (medidos 4,63 m na média do dia) e
+  4,35 m em maio/2024 (5,33 m), que ficou fora da escolha.
+
+### Outras cheias e período sem cheia
+
+Área prevista no treino e na validação, com a mesma calibração, contra a que o radar viu (GFM):
+
+| Evento | Prevista (km²) | Radar (km²) |
+| --- | --- | --- |
+| Julho/2020 | 811 | 313 |
+| Setembro/2023 | 1.973 | 749 |
+| Maio/2024 | 3.791 | 932 (a Sentinel-2 viu 3.450) |
+| Junho/2025 | 1.633 | 537 |
+| 1 a 20/02/2025, sem cheia | 0 | |
+
+O radar vê só uma parte: em maio/2024 marcou 27% do que a Sentinel-2 viu. A conta não permite dizer se a previsão exagera nas
+cheias menores; permite dizer que ela não alarma sem cheia.
+
+### O que não vai bem
+
+- **Cheias extremas saem baixas.** O Taquari em Muçum fica na metade do medido e o Guaíba 1,3 m abaixo em maio/2024. A causa
+  principal é a chuva: o ponto de 0,5° do NASA POWER alisa as tempestades. Um teste com a chuva do INPE (MERGE, 0,1°), numa
+  versão anterior da física, subiu o pico de Muçum em cerca de 30% sem ajustar nada.
+- Metade do Centro Histórico e do Menino Deus ainda não é marcada: o relevo sem prédios segue acima do chão em alguns quarteirões.
+- Em Eldorado do Sul a U-Net + física perde do HAND <= 5 m (0,594 contra 0,643), por causa do nível baixo do Guaíba.
+- Não entram: alagamento de rua por drenagem, diques, muro, comportas, bombas e a operação das barragens.
+- O vento e o mar também mudam o nível do Guaíba, e não estão no cálculo.
+- Os outros lagos e reservatórios usam a curva do Guaíba, que não foi conferida neles.
+- É uma cheia só com mancha completa. O evento fora do RS (sul da Bahia) não foi medido.
+
+### Relevo
 
 Mesmo fluxo, mesmos rios e mesmo nível da água; muda só o relevo. IoU:
 
-| Área | HAND <= 5 m: ANADEM | HAND <= 5 m: FABDEM | Só física: ANADEM | Só física: FABDEM |
-| --- | --- | --- | --- | --- |
-| Validação (Sinos e Gravataí) | 0,309 | 0,296 | 0,556 | 0,526 |
-| Porto Alegre | 0,660 | 0,674 | 0,619 | 0,670 |
-| Canoas | 0,705 | 0,728 | 0,818 | 0,761 |
+| Área | HAND <= 5 m: ANADEM | sem prédios | FABDEM | Só física: ANADEM | sem prédios | FABDEM |
+| --- | --- | --- | --- | --- | --- | --- |
+| Validação (Sinos e Gravataí) | 0,309 | 0,309 | 0,296 | 0,651 | 0,647 | 0,621 |
+| Porto Alegre | 0,660 | 0,689 | 0,674 | 0,767 | 0,796 | 0,795 |
+| Canoas | 0,705 | 0,755 | 0,728 | 0,850 | 0,840 | 0,784 |
 
-**Fica o ANADEM**: ganha na validação e, com a física, em Canoas. O FABDEM ganha em Porto Alegre, mas a licença dele (CC
-BY-NC-SA 4.0) passaria para tudo que fosse publicado. A calibração do nível foi feita com o ANADEM, o que o favorece um
-pouco na coluna da física.
+**Fica o ANADEM sem os prédios**: ganha ou empata com o FABDEM nas três áreas, com licença aberta (a do FABDEM, CC BY-NC-SA 4.0,
+passaria para tudo que fosse publicado).
+
+Altura do relevo menos a dos pontos cotados da prefeitura (2010), nos lugares que inundaram:
+
+| Bairro | ANADEM | ANADEM sem prédios |
+| --- | --- | --- |
+| Centro Histórico | +5,7 m | +1,1 m |
+| 4º Distrito | +3,0 m | +0,4 m |
+| Menino Deus | +3,5 m | +0,5 m |
 
 ## Fontes
 
 - Copernicus Emergency Management Service, Rapid Mapping: https://mapping.emergency.copernicus.eu/activations/EMSR720
 - API pública do CEMS: https://mapping.emergency.copernicus.eu/about/how-to-harvest-cems-mapping-data/emergency-response-data/
 - Open-Meteo Historical Weather API (ERA5).
+- NASA POWER, chuva diária: https://power.larc.nasa.gov/
+- ANA, Hidroweb, vazão e nível dos rios: https://www.snirh.gov.br/hidroweb/
+- Google Open Buildings 2.5D Temporal (CC BY 4.0): https://sites.research.google/gr/open-buildings/temporal/
 - Copernicus Global Flood Monitoring (proposta para o segundo evento): https://global-flood.emergency.copernicus.eu/
