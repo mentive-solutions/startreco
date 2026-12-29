@@ -4,6 +4,7 @@
     python pipeline/export_areas.py municipios   out/areas30/areas.json: quadros de cada município, ladrilhos e regras do mapa
     python pipeline/export_areas.py motor        out/motor30/motor30.npz: o que a previsão diária precisa (previsao_30m.py)
     python pipeline/export_areas.py conferir     compara os quadros montados com a conta na grade inteira
+    python pipeline/export_areas.py pacote       out/release30: os dois arquivos da Release areas30-v1
     python pipeline/export_areas.py exemplo      web/e2e/fixtures/motor: Campo Bom em maio/2024, para o teste do site
 
 A cidade que cabe em 512 x 512 pixels tem um quadro só, centrado nela. A maior é coberta por blocos numerados.
@@ -149,6 +150,40 @@ def conferir(a, sorteados=60, margem=150):
                 exemplos=[dict(nome=x[0], iguais=round(x[1], 5), mb=round(x[2], 2), pintado=round(x[3], 3)) for x in r if x[0] in EXEMPLOS])
 
 
+FONTES = """StarTreco, pacotes de área a 30 m da Região Hidrográfica do Guaíba
+https://github.com/mentive-solutions/startreco
+
+Protótipo. Previsão provisória: não substitui os avisos da Defesa Civil (199) nem dos órgãos oficiais.
+Formato dos arquivos: docs/manifest.md, no repositório.
+
+Feito a partir de:
+- Relevo: ANADEM v1.0 (UFRGS e ANA, doi 10.5069/G9736P4G), CC BY 4.0, modificado: rios aprofundados e construções retiradas.
+- Relevo no mar: Copernicus DEM GLO-30. (c) DLR e.V. 2010-2014 e (c) Airbus Defence and Space GmbH 2014-2018, fornecido pelo Copernicus, União
+  Europeia e ESA; todos os direitos reservados.
+- Altura das construções: Google Open Buildings 2.5D Temporal, CC BY 4.0.
+- Cobertura do solo: ESA WorldCover 2021 v200, CC BY 4.0. Contém dados Copernicus Sentinel modificados (2021), processados pelo consórcio
+  ESA WorldCover.
+- Solo: ISRIC SoilGrids 2.0, CC BY 4.0.
+- Limite da bacia (SEMA-RS) e manchas de maio de 2024 usadas no treino: base da UFRGS, Zenodo 14617475, CC BY 4.0.
+- Outras cheias usadas no treino: Copernicus Emergency Management Service (GFM e EMSR720). Contém informação modificada do serviço.
+- Água permanente: JRC Global Surface Water v1.4 (Pekel et al. 2016).
+- Rios, vazões e níveis: ANA. Municípios: IBGE. Chuva da calibração: NASA POWER.
+"""
+
+
+def pacote(a):
+    """Os arquivos que vão para a Release: os ladrilhos com as fontes, para o site, e o motor, para a previsão diária."""
+    import shutil, tarfile, io as mem
+    ar = io_json(f"{a.out}/areas.json"); m = np.load(f"{a.motor}/motor30.npz"); assert str(m["versao"]) == ar["versao"] == versao(a), "exporte de novo: ladrilhos e motor são de versões diferentes"
+    os.makedirs(a.release, exist_ok=True); arq, txt = f"{a.release}/areas30.tar.gz", FONTES.encode()
+    with tarfile.open(arq, "w:gz", compresslevel=1) as t:  # os ladrilhos já estão comprimidos
+        t.add(f"{a.out}/areas.json", "areas.json"); i = tarfile.TarInfo("FONTES.txt"); i.size = len(txt); t.addfile(i, mem.BytesIO(txt))
+        for n in ar["ladrilhos"]:
+            t.add(f"{a.out}/l/{n}.bin", f"l/{n}.bin")
+    shutil.copy(f"{a.motor}/motor30.npz", f"{a.release}/motor30.npz")
+    return dict(versao=ar["versao"], ladrilhos=len(ar["ladrilhos"]), **{f: f"{os.path.getsize(f'{a.release}/{f}') / 1e6:.1f} MB" for f in ("areas30.tar.gz", "motor30.npz")})
+
+
 def exemplo(a, cod="4303905", inicio="2024-04-30", dias=10):
     """Um quadro de verdade, com 10 dias da cheia de maio/2024 e o mapa que o Python faz dele: o navegador tem de fazer o mesmo."""
     import gzip, shutil
@@ -174,13 +209,13 @@ def io_json(p):
     return json.load(open(p, encoding="utf-8"))
 
 
-ETAPAS = dict(ladrilhos=ladrilhos, municipios=municipios, motor=motor, conferir=conferir, exemplo=exemplo)
+ETAPAS = dict(ladrilhos=ladrilhos, municipios=municipios, motor=motor, conferir=conferir, pacote=pacote, exemplo=exemplo)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("etapa", choices=list(ETAPAS))
-    for n, v in dict(static="out/static30", labels="out/labels30", fisica="out/fisica30", susc="out/susc30", vazao="out/vazao30", valid="out/valid30", out="out/areas30", motor="out/motor30").items():
+    for n, v in dict(static="out/static30", labels="out/labels30", fisica="out/fisica30", susc="out/susc30", vazao="out/vazao30", valid="out/valid30", out="out/areas30", motor="out/motor30", release="out/release30").items():
         ap.add_argument(f"--{n}", default=v)
     a = ap.parse_args(); logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s"); os.makedirs(a.out, exist_ok=True)
     with Medidor() as m:
