@@ -26,6 +26,8 @@ SOIL250 = "/vsicurl/https://files.isric.org/soilgrids/latest/data/{v}/{v}_{d}_me
 GSW = "/vsicurl/https://storage.googleapis.com/global-surface-water/downloads2021/occurrence/occurrence_{lo}_{la}v1_4_2021.tif"
 S2_STAC = "https://earth-search.aws.element84.com/v1/search"
 GFM_STAC = "https://stac.eodc.eu/api/v1/search"
+PREDIOS = "https://storage.googleapis.com/open-buildings-temporal-data/"
+PREDIOS_LISTA = "https://storage.googleapis.com/storage/v1/b/open-buildings-temporal-data/o"
 
 
 def _blocks(h, w, size=1024):
@@ -99,6 +101,81 @@ def fabdem(grid, pasta):
         urls = list(ex.map(lambda q: quadro(*q), [(la, lo) for la in range(int(np.floor(s)), int(np.ceil(n)))
                                                   for lo in range(int(np.floor(w)), int(np.ceil(e)))]))
     return _warp_tiles(urls, grid, 12)
+
+
+def celula_s2(lat, lon):
+    """Número de 64 bits da menor célula S2 (a divisão do globo usada pelo Google) em cada ponto. lat e lon: vetores em graus."""
+    la, lo = np.deg2rad(np.atleast_1d(np.asarray(lat, np.float64))), np.deg2rad(np.atleast_1d(np.asarray(lon, np.float64)))
+    p = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)]); eixo = np.abs(p).argmax(0); x, y, z = p
+    face = eixo + 3 * (np.take_along_axis(p, eixo[None], 0)[0] < 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        u = np.choose(face, [y / x, -x / y, -x / z, z / x, z / y, -y / z]); v = np.choose(face, [z / x, z / y, -y / z, y / x, -x / y, -x / z])
+    ij = [np.clip(np.floor(np.where(w >= 0, 0.5 * np.sqrt(1 + 3 * np.maximum(w, 0)), 1 - 0.5 * np.sqrt(1 - 3 * np.minimum(w, 0))) * 2 ** 30), 0, 2 ** 30 - 1).astype(np.int64) for w in (u, v)]
+    ordem = np.array([[0, 1, 3, 2], [0, 3, 1, 2], [2, 3, 1, 0], [2, 1, 3, 0]]); gira = np.array([1, 0, 0, 3])  # curva de Hilbert
+    o = face & 1; c = face.astype(np.uint64)
+    for b in range(29, -1, -1):
+        q = ordem[o, 2 * (ij[0] >> b & 1) + (ij[1] >> b & 1)]; c = c << np.uint64(2) | q.astype(np.uint64); o = o ^ gira[q]
+    return c << np.uint64(1) | np.uint64(1)
+
+
+def _predios_quadros(grid, ano, ex):
+    """Arquivos do Open Buildings 2.5D que tocam a grade, com o limite (W S E N) de cada um. Cada pasta é uma célula S2: lista
+    as que contêm algum ponto de uma malha de 0,02 grau sobre a grade."""
+    import requests
+
+    def lista(**k):
+        itens, pastas, tok = [], [], None
+        while True:
+            r = requests.get(PREDIOS_LISTA, params=dict(k, maxResults=1000, **({"pageToken": tok} if tok else {})), timeout=60)
+            r.raise_for_status(); j = r.json(); tok = j.get("nextPageToken")
+            itens += [i["name"] for i in j.get("items", []) if i["name"].endswith(".tif")]; pastas += j.get("prefixes", [])
+            if not tok:
+                return itens, pastas
+
+    def limite(n):
+        with rasterio.Env(**ENV), rasterio.open("/vsicurl/" + PREDIOS + n) as s:
+            return n, transform_bounds(s.crs, "EPSG:4326", *s.bounds)
+
+    w, s, e, n = grid.bounds; k = max(int(np.ceil(max(e - w, n - s) / 0.02)), 1) + 1
+    LO, LA = np.meshgrid(np.linspace(w, e, k), np.linspace(s, n, k)); pontos = np.unique(celula_s2(LA.ravel(), LO.ravel()))
+    comeco = sorted({f"{int(c):016x}"[:2] for c in pontos})
+
+    def dentro(p):
+        c = int(p.split("/")[2].split("_")[0].ljust(16, "0"), 16); meia = (c & -c) - 1
+        return np.searchsorted(pontos, np.uint64(c + meia), "right") > np.searchsorted(pontos, np.uint64(c - meia))
+    pastas = [p for x in ex.map(lambda c: lista(prefix=f"v1/geotiffs/{c}", delimiter="/")[1], comeco) for p in x if ano in p and dentro(p)]
+    todos = [i for x, _ in ex.map(lambda p: lista(prefix=p), pastas) for i in x]
+    return [(i, b) for i, b in ex.map(limite, todos) if b[0] < e and b[2] > w and b[1] < n and b[3] > s]
+
+
+def predios(grid, onde, ano="2022_06_30", passo=32, workers=24):
+    """Altura média das construções em cada pixel (m; 0 = nada construído), do Google Open Buildings 2.5D (CC BY 4.0).
+    onde: máscara do que interessa; só lê os quadros que a tocam. passo: lê a visão geral de 0,5 m x passo."""
+    from rasterio.warp import reproject
+    out = np.zeros((grid.height, grid.width), np.float32); lido = np.zeros(out.shape, np.float32)
+
+    def um(q):
+        n, b = q; r0, r1, c0, c1 = grid.window(*b)
+        with rasterio.Env(**ENV), rasterio.open("/vsicurl/" + PREDIOS + n) as s:
+            h, p = s.read((2, 3), out_shape=(2, s.height // passo, s.width // passo)); ok = p > -90  # -99 = sem dado
+            t = s.transform * s.transform.scale(s.width / h.shape[1], s.height / h.shape[0]); v = []
+            for x in (np.where(ok, np.maximum(h, 0), 0), ok):
+                y = np.zeros((r1 - r0, c1 - c0), np.float32)
+                reproject(x.astype(np.float32), y, src_transform=t, src_crs=s.crs, dst_crs="EPSG:4326", resampling=Resampling.average,
+                          dst_transform=rasterio.transform.from_origin(grid.west + c0 * grid.res, grid.north - r0 * grid.res, grid.res, grid.res))
+                v.append(np.nan_to_num(y))
+        return (slice(r0, r1), slice(c0, c1)), v
+
+    with ThreadPoolExecutor(workers) as ex:
+        qs = []
+        for q in _predios_quadros(grid, ano, ex):
+            r0, r1, c0, c1 = grid.window(*q[1])
+            if onde[r0:r1, c0:c1].any():
+                qs.append(q)
+        log.info("Open Buildings: %d quadros com construção", len(qs))
+        for j, (h, k) in ex.map(um, qs):
+            m = k > lido[j]; out[j][m] = h[m]; lido[j][m] = k[m]
+    return out, float((lido[onde] > 0).mean()), len(qs)
 
 
 @numba.njit(parallel=True, cache=True)
