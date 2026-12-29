@@ -304,8 +304,10 @@ Decisões:
 - Relevo: fica o ANADEM, sem os prédios. Com a física nova ele empata com o FABDEM em Porto Alegre (0,796 e 0,795) e ganha em
   Canoas e na validação.
 - U-Net de base 16, que empatou com a de base 32.
-- A chuva dos anos de calibração é a do NASA POWER (0,5°). Ela alisa as chuvas extremas: ver os limites em
-  `docs/validacao.md`.
+- A chuva dos anos de calibração é a do NASA POWER (0,5°). A do INPE (MERGE, 0,1°, CC BY 4.0) foi testada em 29/12 e não
+  compensou: empata nos rios (KGE 0,761 contra 0,757), melhora os picos do Taquari e do Guaíba e piora a mancha na validação
+  (IoU 0,630 contra 0,679). A média das duas melhora os rios (0,788) e empata na mancha (0,671). Tabela em `docs/validacao.md`.
+  Para repetir com outra chuva: um `chuva.npz` em outra pasta, `vazao_30m.py --out` e `--param`, e `validate_30m.py --vazao`.
 
 | Etapa | Tempo | Pico de RAM |
 | --- | --- | --- |
@@ -368,6 +370,11 @@ dele é publicado.
   passa de 65% para 82%.
 - Fase 4: a cheia comum e a calibração usam a chuva do NASA POWER, e a previsão, a do Open-Meteo. Conferir se as duas têm a mesma
   média antes de publicar; se não, corrigir a do Open-Meteo.
+- Fase 5, mapa do resultado (decisão do Bryam em 29/12): a área prevista em vermelho, com uma borda em volta como margem de
+  risco, para compensar previsões baixas. Proposta: borda de 60 m (2 pixels). Na validação ela leva a cheia coberta de 78% para
+  88%, com 60 km² a mais, dos quais 46% alagaram. Subir o nível da água em 1 m cobre 86% e custa 100 km². A borda corrige erro
+  de contorno; não cobre um bairro inteiro que o modelo não marcou. O mapa não pode depender só da cor: borda com outro traço e
+  legenda por escrito.
 - Fase 5: o aviso de previsão provisória precisa dizer que as cheias extremas e o centro de Porto Alegre são subestimados, que o
   alagamento de rua por drenagem não é calculado e que diques, muros e bombas podem mudar o resultado.
 - Na versão nacional, `physics.volume_by_reach` usa o escoamento médio dos pixels de rio do próprio trecho, não o da bacia a

@@ -148,11 +148,36 @@ Alguns postos falharam em maio/2024: o maior valor medido pode não ser o pico.
 O radar vê só uma parte: em maio/2024 marcou 27% do que a Sentinel-2 viu. A conta não permite dizer se a previsão exagera nas
 cheias menores; permite dizer que ela não alarma sem cheia.
 
+### Chuva do INPE no lugar da chuva da NASA
+
+Teste com o MERGE do INPE (0,1°, satélite e pluviômetros, diário) no lugar do NASA POWER (0,5°), e com a média das duas. Mesmos
+anos (2005 a 2025); cada chuva foi calibrada do mesmo jeito, só com os anos até 2017. Os números da NASA mudam um pouco em relação às tabelas
+acima porque lá a série começa em 1995. A área de teste não foi medida com o INPE.
+
+| Medida | NASA | INPE | Média das duas |
+| --- | --- | --- | --- |
+| Rios em 2018-2025, KGE médio dos 8 postos | 0,757 | 0,761 | 0,788 |
+| Erro típico dos picos, 1 é sem erro | 1,33 | 1,40 | 1,34 |
+| Pico em Muçum em maio/2024 (medido 13.963 m³/s) | 6.769 | 8.432 | 8.118 |
+| Pico do Guaíba em maio/2024 (medido 5,33 m) | 3,99 m | 4,36 m | 4,19 m |
+| Mancha de maio/2024 na validação, IoU | 0,679 | 0,630 | 0,671 |
+| Área prevista em julho/2020 (radar 313 km²) | 707 | 1.564 | 1.200 |
+| Área prevista em setembro/2023 (radar 749 km²) | 2.118 | 2.575 | 2.308 |
+| Área prevista em junho/2025 (radar 537 km²) | 1.693 | 2.526 | 2.182 |
+| Área prevista em fevereiro/2025, sem cheia | 0 | 0 | 0 |
+
+Diferença de IoU na validação, com intervalo de 95%: INPE menos NASA -0,049 (-0,084 a -0,020); média menos NASA -0,008 (-0,020 a
+0,004).
+
+**Fica a NASA.** O INPE sozinho empata nos rios, melhora os picos do Taquari e do Guaíba e piora a mancha. A média melhora 6 dos 8
+postos e empata na mancha, mas prevê de 9% a 70% mais área nas cheias menores, e o radar não permite dizer se isso é erro. Nenhuma das
+duas resolve os picos extremos.
+
 ### O que não vai bem
 
 - **Cheias extremas saem baixas.** O Taquari em Muçum fica na metade do medido e o Guaíba 1,3 m abaixo em maio/2024. A causa
-  principal é a chuva: o ponto de 0,5° do NASA POWER alisa as tempestades. Um teste com a chuva do INPE (MERGE, 0,1°), numa
-  versão anterior da física, subiu o pico de Muçum em cerca de 30% sem ajustar nada.
+  provável é a chuva: o ponto de 0,5° do NASA POWER alisa as tempestades. Com a chuva do INPE o pico de Muçum sobe 25%, e ainda
+  fica em 60% do medido.
 - Metade do Centro Histórico e do Menino Deus ainda não é marcada: o relevo sem prédios segue acima do chão em alguns quarteirões.
 - Em Eldorado do Sul a U-Net + física perde do HAND <= 5 m (0,594 contra 0,643), por causa do nível baixo do Guaíba.
 - Não entram: alagamento de rua por drenagem, diques, muro, comportas, bombas e a operação das barragens.
@@ -187,6 +212,8 @@ Altura do relevo menos a dos pontos cotados da prefeitura (2010), nos lugares qu
 - API pública do CEMS: https://mapping.emergency.copernicus.eu/about/how-to-harvest-cems-mapping-data/emergency-response-data/
 - Open-Meteo Historical Weather API (ERA5).
 - NASA POWER, chuva diária: https://power.larc.nasa.gov/
+- INPE, MERGE diário (CC BY 4.0), usado só na comparação: https://data.inpe.br/bdc/stac/v1/collections/prec_merge_daily-1
+  (Rozante et al. 2010; Rozante 2024, https://doi.org/10.3390/rs16244722)
 - ANA, Hidroweb, vazão e nível dos rios: https://www.snirh.gov.br/hidroweb/
 - Google Open Buildings 2.5D Temporal (CC BY 4.0): https://sites.research.google/gr/open-buildings/temporal/
 - Copernicus Global Flood Monitoring (proposta para o segundo evento): https://global-flood.emergency.copernicus.eu/
