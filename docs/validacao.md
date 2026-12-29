@@ -226,6 +226,84 @@ Altura do relevo menos a dos pontos cotados da prefeitura (2010), nos lugares qu
 | 4º Distrito | +3,0 m | +0,4 m |
 | Menino Deus | +3,5 m | +0,5 m |
 
+## Correção pelas réguas do dia (Fase 4, 29/12/2026)
+
+No fim de cada dia, a vazão medida pela ANA em 7 postos e o nível medido no Guaíba corrigem a conta, e o dia seguinte parte dela
+(`vazao30.vazao_com_regua`). A força da correção foi escolhida com 2006 a 2017.
+
+### Quanto a previsão melhora
+
+Previsões refeitas para todos os dias de 2018 a 2025, só com as medidas de antes e **com a chuva que de fato caiu**. Numa previsão de verdade
+entra também o erro da previsão de chuva, que não foi medido. KGE médio dos 7 postos e do Guaíba, 1 é igual ao medido:
+
+| Dias de antecedência | 1 | 2 | 3 | 5 | 7 | 10 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sem a régua | 0,76 | 0,76 | 0,76 | 0,76 | 0,76 | 0,76 |
+| Com a régua | 0,88 | 0,85 | 0,84 | 0,82 | 0,82 | 0,81 |
+| Só o Guaíba, com a régua (sem: 0,67) | 0,96 | 0,93 | 0,91 | 0,89 | 0,87 | 0,84 |
+
+| Pico | Medido | Sem a régua | 1 dia antes | 2 dias antes | 3 dias antes |
+| --- | --- | --- | --- | --- | --- |
+| Muçum, setembro/2023 | 15.092 m³/s | 5.922 | 14.284 | 10.354 | 6.722 |
+| Muçum, maio/2024 | 13.963 m³/s | 6.769 | 12.952 | 10.621 | 8.734 |
+
+O Guaíba em maio/2024 chega a 4,94 m na previsão da véspera (medidos 5,33 m; sem a régua, 3,99 m). No Taquari, que sobe em horas, a correção
+perde quase todo o efeito em 3 dias.
+
+### A mancha de maio/2024 com a régua
+
+Calibração refeita na validação: fator 1,0 e limiar 0,04. Ali o IoU da U-Net + física vai de 0,684 para 0,671.
+
+No teste reservado (394,6 km² observados), medido uma vez depois de tudo escolhido:
+
+| Método | IoU | Acerto | Precisão | IoU na cidade | Prevista (km²) |
+| --- | --- | --- | --- | --- | --- |
+| **U-Net + física, com a régua** | **0,699** | 0,867 | 0,784 | 0,732 | 436,3 |
+| U-Net + física, sem a régua (Fase 3) | 0,670 | 0,804 | 0,801 | 0,684 | 395,9 |
+| Só física, com a régua | 0,694 | 0,879 | 0,768 | 0,729 | 451,3 |
+| HAND <= 5 m | 0,462 | 0,912 | 0,484 | 0,510 | 743,7 |
+
+- Contra o HAND <= 5 m: +0,237 de IoU (intervalo de 95%: 0,154 a 0,326).
+- Porto Alegre passa de 0,781 para 0,803, Canoas de 0,847 para 0,860 e Eldorado do Sul de 0,594 para 0,643, empatando com o HAND.
+- **É a quarta medida nesta área, que já não é às cegas.** E a régua usa o nível medido nos dias da própria cheia: o número vale para a
+  previsão da véspera, não para a de 10 dias.
+
+Outras cheias, área prevista no treino e na validação: julho/2020, 865 km²; setembro/2023, 1.994; maio/2024, 3.651; junho/2025, 1.574;
+fevereiro/2025, sem cheia, 0.
+
+### As faixas do mapa com a régua
+
+| Faixa | Planície (Sinos e Gravataí): área | alagou | cobre | Vale do Taquari (CEMS): área | alagou | cobre |
+| --- | --- | --- | --- | --- | --- | --- |
+| Vermelho | 303 km² | 81% | 82% | 37 km² | 72% | 82% |
+| Laranja | 75 km² | 32% | 90% | 5 km² | 56% | 91% |
+| Amarelo | 133 km² | 16% | 97% | 7 km² | 32% | 97% |
+| Fora das três | 4.527 km² | 0,2% | | 67 km² | 1,4% | |
+
+Os limites do laranja (200 m e 1,5 m) continuam bons: vermelho e laranja cobrem 90% da cheia na planície, como antes, e 91% no vale, contra
+87% sem a régua.
+
+### Chuva do Open-Meteo no lugar da chuva da NASA
+
+A calibração usa a NASA e a previsão diária usa o Open-Meteo. Comparação de 2023 a 2025, com o arquivo de previsões curtas do Open-Meteo:
+
+| Chuva | KGE médio sem a régua | com a régua (véspera) | Muçum em maio/2024 (13.963 m³/s) | Guaíba em maio/2024 (5,33 m) |
+| --- | --- | --- | --- | --- |
+| NASA POWER | 0,708 | 0,877 | 12.952 | 4,94 |
+| **Open-Meteo, sem correção** | 0,746 | **0,886** | 13.462 | 4,90 |
+| Open-Meteo dividido pela diferença da média | 0,675 | 0,872 | 12.902 | 4,34 |
+| Open-Meteo ajustado aos percentis da NASA | 0,644 | 0,868 | 12.640 | 4,20 |
+
+O Open-Meteo dá 14% mais chuva no ano (1.895 contra 1.656 mm), mas o maior valor de cada ano nos rios é só 4% maior. A cheia comum calculada
+com a NASA serve para os dois, e **a chuva do Open-Meteo entra como vem**.
+
+### O navegador dá o mesmo mapa que o Python
+
+- `web/src/motor/fisica.js` contra `areas30.preve`: 100% dos pixels na mesma classe nos 6 blocos de Porto Alegre e nos 2 de Lajeado, em 10 dias
+  de maio/2024.
+- Quadro montado com os ladrilhos contra a conta direta na grade: 99,97% em média em 68 quadros; o pior, em Restinga Sêca, 99,67%. A
+  diferença vem do arredondamento para centímetros e decímetros.
+
 ## Fontes
 
 - Copernicus Emergency Management Service, Rapid Mapping: https://mapping.emergency.copernicus.eu/activations/EMSR720
@@ -235,5 +313,7 @@ Altura do relevo menos a dos pontos cotados da prefeitura (2010), nos lugares qu
 - INPE, MERGE diário (CC BY 4.0), usado só na comparação: https://data.inpe.br/bdc/stac/v1/collections/prec_merge_daily-1
   (Rozante et al. 2010; Rozante 2024, https://doi.org/10.3390/rs16244722)
 - ANA, Hidroweb, vazão e nível dos rios: https://www.snirh.gov.br/hidroweb/
+- ANA, telemetria em tempo real: http://telemetriaws1.ana.gov.br/ServiceANA.asmx
+- Open-Meteo, previsão e arquivo de previsões: https://open-meteo.com/
 - Google Open Buildings 2.5D Temporal (CC BY 4.0): https://sites.research.google/gr/open-buildings/temporal/
 - Copernicus Global Flood Monitoring (proposta para o segundo evento): https://global-flood.emergency.copernicus.eu/
