@@ -127,3 +127,27 @@ def test_lago_guarda_a_area_de_agua():
     _, _, t = physics_30m.calcula(dem, d8.astype(np.uint8), rio, g, np.full(dem.shape, 75, np.float32), agua, np.ones(dem.shape, bool))
     km2 = float(agua.sum() * physics_30m.hydro30.cell_area_km2(g).mean())
     assert t["lago_km2"].sum() == pytest.approx(km2, rel=0.02) and t["lago_km2"][0] == 0
+
+
+def _praia(sobe_por_px, n=81):
+    """Alagamento de 2 m de lâmina nas 20 primeiras colunas, chão a 10 m; depois o terreno sobe a cada coluna (30 m)."""
+    chao = np.full((n, n), 10.0); chao[:, 20:] = 12 + sobe_por_px * np.arange(1, n - 19)
+    prev = np.zeros((n, n), bool); prev[:, :20] = True
+    return prev, np.zeros((n, n), bool), chao, np.where(prev, 2.0, 0.0)
+
+
+def test_faixas_param_na_distancia_e_na_altura():
+    f = p3.faixas(*_praia(0.0), (30.0, 30.0))[40]  # plano, na altura da água: manda a distância
+    assert (f[:22] == p3.VERMELHO).all() and (f[22:26] == p3.LARANJA).all() and (f[26:36] == p3.AMARELO).all() and (f[36:] == 0).all()
+    f = p3.faixas(*_praia(1.0), (30.0, 30.0))[40]  # sobe 1 m por pixel: manda a altura
+    assert (f[:20] == p3.VERMELHO).all() and f[20] == p3.LARANJA and (f[21:25] == p3.AMARELO).all() and (f[25:] == 0).all()
+
+
+def test_faixas_ilha_seca_agua_e_dia_sem_cheia():
+    prev = np.ones((60, 60), bool); chao = np.full(prev.shape, 10.0); agua = np.zeros_like(prev)
+    prev[5:15, 5:15] = False; prev[30:41, 30:41] = False; prev[0:3, 50:53] = False; agua[50:53, 5:8] = True; prev[agua] = False
+    chao[~prev] = 90.0  # tudo alto: só a regra da ilha pode pintar
+    f = p3.faixas(prev, agua, chao, np.where(prev, 1.0, 0.0), (30.0, 30.0))
+    assert (f[5:15, 5:15] == p3.VERMELHO).all() and (f[30:41, 30:41] == 0).all()  # 100 pixels entram, 121 não
+    assert (f[0:3, 50:53] == 0).all() and (f[agua] == 0).all() and (f[prev] == p3.VERMELHO).all()
+    assert not p3.faixas(np.zeros_like(prev), agua, chao, np.zeros(prev.shape), (30.0, 30.0)).any()

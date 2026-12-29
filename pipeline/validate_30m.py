@@ -6,6 +6,7 @@ Etapas, nesta ordem:
     python pipeline/validate_30m.py calibrar   escolhe fator e limiar SÓ nas sub-bacias de validação (Sinos e Gravataí)
     python pipeline/validate_30m.py testar     mede no teste reservado com a calibração gravada; não escolhe nada
     python pipeline/validate_30m.py relevos    ANADEM contra FABDEM, com o mesmo fluxo e o mesmo nível da água
+    python pipeline/validate_30m.py faixas     quanto alaga em cada faixa do mapa (vermelho, laranja e amarelo), fora do teste
     python pipeline/validate_30m.py eventos    área prevista em outras cheias, em período sem cheia e em 200 mm em 2, 5 e 10 dias
 
 Rótulo: Sentinel-2 (ufrgs_s2). Só contam os pixels observados e fora da água permanente. IoU pela área em km².
@@ -33,6 +34,7 @@ MARGEM, MIN_KM2 = 0.02, 200.0    # critério de pronto da Fase 3
 HECRAS = "rhguaiba_hecras_inundacao_simulada_550cm"
 MUNICIPIOS = {"4314902": "Porto Alegre", "4304606": "Canoas", "4306767": "Eldorado do Sul"}
 CAIXA_RELEVOS = (-52.0, -31.0, -50.0, -29.0)  # quatro quadros de 1°: validação inteira, Porto Alegre e Canoas
+TAQUARI = (-52.10, -29.75, -51.75, -29.05)  # vale do Taquari, de Muçum a abaixo de Lajeado: rótulo do Copernicus EMS
 BLOCO_PX = 180        # ~5 km: tamanho do bloco sorteado no intervalo de confiança
 PARTES = {"treino": TREINO, "validacao": VALIDACAO, "teste": TESTE}
 
@@ -249,6 +251,32 @@ def relevos(a):
     return out
 
 
+def faixas(a):
+    """Quanto da cheia de maio/2024 cada faixa do mapa cobre e quanto de cada faixa alagou. Não usa o teste reservado."""
+    cal = json.load(open(f"{a.out}/calibracao.json", encoding="utf-8")); lim = round(cal["limiar"] * ESCALA)
+    h = physics30.niveis(_tabela_trechos(a), *vazao_do_evento(a), cal["fator"]); r, c = np.nonzero(io.load(f"{a.labels}/divisao.tif") == VALIDACAO)
+    lugares = {"planície (Sinos e Gravataí)": ((max(r.min() - 40, 0), r.max() + 40, max(c.min() - 40, 0), c.max() + 40), VALIDACAO, "ufrgs_s2"),
+               "vale do Taquari": (G.window(*TAQUARI), TREINO, "emsr720")}
+    res = {}
+    for nome, ((r0, r1, c0, c1), parte, rotulo) in lugares.items():
+        rd = lambda p: rasterio.open(p).read(1, window=((r0, r1), (c0, c1)))
+        B, R, P, y = rd(f"{a.fisica}/barreira.tif"), rd(f"{a.fisica}/trecho.tif"), rd(f"{a.susc}/susc.tif"), rd(f"{a.labels}/{rotulo}.tif")
+        agua = rd(f"{a.labels}/agua_guaiba.tif") == 1; z = chao(rd(f"{a.static}/dem.tif"), rd(f"{a.static}/predios.tif"))
+        d = physics30.profundidade(B, R, h); prev = (d >= physics30.MIN_DEPTH) & (P >= lim) & (P != 255) & ~agua
+        lat = G.north - (r0 + r1) / 2 * G.res; m = G.res * 111320
+        f = physics30.faixas(prev, agua, z, d, (m, m * np.cos(np.deg2rad(lat))))
+        ok = (rd(f"{a.labels}/divisao.tif") == parte) & ((y == SECO) | (y == CHEIA)); area = np.broadcast_to(hydro30.cell_area_km2(G)[r0:r1, None], y.shape)[ok]
+        cid = rd(f"{a.static}/lc_built.tif")[ok] > 0.1; bloco = np.add.outer(np.arange(r0, r1) // BLOCO_PX * 1000, np.arange(c0, c1) // BLOCO_PX)[ok]
+        obs, prev, f = y[ok] == CHEIA, prev[ok], f[ok]; s = lambda k: float(area[k].sum()); o = {}
+        for n, k in (("vermelho", physics30.VERMELHO), ("laranja", physics30.LARANJA), ("amarelo", physics30.AMARELO), ("fora", 0)):
+            o[n] = dict(km2=round(s(f == k), 1), alagou=round(s((f == k) & obs) / s(f == k), 3), cheia_coberta_ate_aqui=round(s((f >= k) & obs) / s(obs), 3))
+        res[nome] = dict(antes=medidas(prev, obs, area, cid), vermelho=medidas(f == physics30.VERMELHO, obs, area, cid),
+                         vermelho_menos_antes=intervalo(f == physics30.VERMELHO, prev, obs, area, bloco), faixas=o)
+        log.info("%s: %s", nome, o)
+    io.write_meta(f"{a.out}/faixas.json", res)
+    return res
+
+
 @numba.njit(parallel=True, cache=True)
 def _areas(B, R, nivel, P, lim, div, km2):
     """Área prevista (km²) em cada parte da divisão; a posição é o código da parte."""
@@ -284,7 +312,7 @@ def eventos(a):
     return res
 
 
-ETAPAS = dict(susc=susc, calibrar=calibrar, testar=testar, relevos=relevos, eventos=eventos)
+ETAPAS = dict(susc=susc, calibrar=calibrar, testar=testar, relevos=relevos, faixas=faixas, eventos=eventos)
 
 
 def main():

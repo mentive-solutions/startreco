@@ -25,6 +25,9 @@ SEM_B = np.uint16(65535)  # a água não chega nem com HMAX
 SUAVE = 4         # passadas da média de três trechos na curva cota × volume (desvio de uns 5 km)
 LAGO_PX = 33      # ~1 km: água permanente mais larga que isto é lago
 LAGO_MARGEM = 1.0  # m acima da cheia comum em que o lago passa a alagar tudo que fica abaixo do nível dele
+AMARELO, LARANJA, VERMELHO = 1, 2, 3  # faixas do mapa: chance baixa (fique de olho), chance alta, alagamento previsto
+FAIXAS = {AMARELO: (500.0, 5.0), LARANJA: (200.0, 1.5), VERMELHO: (60.0, 0.0)}  # até quantos metros da previsão e acima da água dela
+ILHA_PX = 100     # ~8 ha: pedaço seco deste tamanho, todo cercado por alagamento, conta como alagado
 
 
 @numba.njit(cache=True)
@@ -259,4 +262,24 @@ def profundidade(B, R, nivel):
         for j in range(B.shape[1]):
             if R[i, j] > 0:
                 out[i, j] = max(nivel[R[i, j]] - B[i, j] / np.float32(100), np.float32(0))
+    return out
+
+
+def faixas(prevista, agua, chao, lamina, passo):
+    """Faixas do mapa em volta da previsão: 0 nada, AMARELO, LARANJA ou VERMELHO.
+
+    prevista: pixels em que o modelo prevê alagamento; agua: rio e lago permanentes; chao: relevo (m); lamina: m;
+    passo: altura e largura do pixel em metros. O vermelho corrige o contorno: junta à previsão as ilhas secas pequenas e
+    o chão colado nela que está na altura da água ou abaixo. O laranja e o amarelo são só alerta."""
+    from scipy import ndimage as ndi
+    out = np.zeros(prevista.shape, np.uint8)
+    if not prevista.any():
+        return out
+    dist, (i, j) = ndi.distance_transform_edt(~prevista, sampling=passo, return_indices=True)
+    sobe = np.where(np.isfinite(chao), chao - (chao + lamina)[i, j], np.inf)  # m acima da água do pixel previsto mais perto
+    for k in sorted(FAIXAS):
+        out[(dist <= FAIXAS[k][0]) & (sobe <= FAIXAS[k][1])] = k
+    seco, n = ndi.label(~(prevista | agua)); ilha = np.bincount(seco.ravel(), minlength=n + 1) <= ILHA_PX; ilha[0] = False
+    ilha[np.concatenate((seco[0], seco[-1], seco[:, 0], seco[:, -1]))] = False  # na beira do quadro não dá para saber se é ilha
+    out[ilha[seco]] = VERMELHO; out[agua] = 0; out[prevista] = VERMELHO
     return out
