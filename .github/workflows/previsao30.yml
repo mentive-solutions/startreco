@@ -1,0 +1,39 @@
+name: previsao30
+# Previsão diária a 30 m na RH Guaíba: chuva do Open-Meteo + réguas da ANA -> nível da água por trecho de rio nos próximos 10 dias
+# -> Release previsao30-latest (o pages publica). Não depende do workflow forecast, que faz a previsão nacional.
+on:
+  schedule:
+    - cron: "40 8 * * *"   # 05h40 de Brasília
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: previsao30, cancel-in-progress: false }
+jobs:
+  previsao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install "numpy>=1.26" "numba>=0.59" "requests>=2.31"
+      - name: Arquivo do motor (Release areas30-v1)
+        id: motor
+        run: |
+          mkdir -p out/motor30
+          if gh release view areas30-v1 >/dev/null 2>&1; then
+            gh release download areas30-v1 -p motor30.npz -D out/motor30
+            echo "tem=sim" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::A Release areas30-v1 ainda não existe: sem previsão de 30 m hoje."
+          fi
+      - name: Previsão dos próximos 10 dias
+        if: steps.motor.outputs.tem == 'sim'
+        run: python pipeline/previsao_30m.py --motor out/motor30/motor30.npz --out out/previsao30
+      - name: Publicar na Release previsao30-latest
+        if: steps.motor.outputs.tem == 'sim'
+        run: |
+          tar -czf previsao30.tar.gz -C out/previsao30 niveis30.json niveis30.bin
+          gh release view previsao30-latest >/dev/null 2>&1 || gh release create previsao30-latest --latest=false -t previsao30-latest -n "Última previsão diária a 30 m do StarTreco na RH Guaíba (protótipo, provisória). Publicada no site pelo workflow pages. Formato em docs/manifest.md. Fontes: Open-Meteo (CC BY 4.0) e ANA."
+          gh release upload previsao30-latest previsao30.tar.gz --clobber

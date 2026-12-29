@@ -342,7 +342,7 @@ aqui.
 | 10 dias em menos de 1 s no navegador | 0,10 a 0,19 s nos 6 blocos de Porto Alegre e nos 2 de Lajeado (Chromium, no Web Worker, sem contar o download); 0,44 a 0,82 s com o processador 4 vezes mais lento |
 | Pacote de cada área com menos de ~1,5 MB | no máximo 1,33 MB; metade das áreas tem menos de 0,2 MB; mais 5 a 83 KB dos níveis do dia |
 | Python e JavaScript com 99,9% dos pixels na mesma classe | 100% nos 8 blocos (21 milhões de pixels, 30/04 a 09/05/2024) |
-| Testes | 122 no pipeline (26 novos) e 20 no site (4 novos) |
+| Testes | 123 no pipeline (27 novos) e 20 no site (4 novos) |
 
 O que existe agora:
 
@@ -384,17 +384,19 @@ Decisões:
 | --- | --- | --- |
 | `vazao_30m.py correcao` | 78 s | |
 | `export_areas.py ladrilhos` | 25 s | 5,4 GB |
-| `export_areas.py`: `municipios`, `motor`, `conferir`, `exemplo` | 1 a 4 s cada | 0,5 GB |
+| `export_areas.py`: `municipios`, `motor`, `conferir`, `pacote`, `exemplo` | 1 a 6 s cada | 0,5 GB |
 | `previsao_30m.py` | 21 s | |
 
 ```powershell
 & $py pipeline/vazao_30m.py comum           # agora com a régua; depois validate_30m.py calibrar
-& $py pipeline/export_areas.py ladrilhos    # depois municipios, motor, conferir e exemplo
+& $py pipeline/export_areas.py ladrilhos    # depois municipios, motor, conferir, pacote e exemplo
 & $py pipeline/previsao_30m.py
 ```
 
-**Ainda não publicado.** Os ladrilhos (`out/areas30`, 44 MB) e o arquivo do motor (`out/motor30/motor30.npz`, 12 MB) estão só no PC. Faltam
-a Release com eles, o workflow diário e a cópia no `pages`, que dependem da aprovação do Bryam.
+**Publicação** (aprovada pelo Bryam em 29/12). O workflow `previsao30` faz a previsão todo dia às 05h40 de Brasília e a guarda na Release
+`previsao30-latest`. O `pages` copia para o site os pacotes (`areas30/`) e os níveis do dia (`previsao30/`). Os dois dependem da Release
+`areas30-v1`, com `areas30.tar.gz` (44 MB) e `motor30.npz` (12 MB), que o `export_areas.py pacote` monta em `out/release30` e que é enviada à
+mão. Sem ela, o `previsao30` só avisa e o site sai como antes. Passo a passo em `docs/operacao.md`.
 
 ### Fontes a 30 m e licenças
 | Dado | Fonte | Licença |

@@ -1,12 +1,12 @@
 name: pages
-# Publica o site. Roda a cada push na main e depois de cada previsão diária.
+# Publica o site. Roda a cada push na main e depois de cada previsão diária (nacional e de 30 m).
 on:
   push:
     branches: [main]
     paths: ["web/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
   workflow_run:
-    workflows: [forecast]
+    workflows: [forecast, previsao30]
     types: [completed]
 permissions:
   contents: read
@@ -32,6 +32,19 @@ jobs:
           else
             echo "Ainda não há previsão publicada."
           fi
+      - name: Juntar os pacotes de 30 m (Release areas30-v1) e os níveis do dia (Release previsao30-latest), se existirem
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          junta() {  # release, arquivo, pasta no site
+            if gh release download "$1" -p "$2" -D /tmp -R "$GITHUB_REPOSITORY"; then
+              mkdir -p "web/dist/$3"
+              tar -xzf "/tmp/$2" -C "web/dist/$3"
+            else
+              echo "Ainda não há $2."
+            fi
+          }
+          junta areas30-v1 areas30.tar.gz areas30
+          junta previsao30-latest previsao30.tar.gz previsao30
       - uses: actions/upload-pages-artifact@v3
         with: { path: web/dist }
   deploy:
