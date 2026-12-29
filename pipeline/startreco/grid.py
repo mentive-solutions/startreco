@@ -48,3 +48,9 @@ class Grid:
 
 
 GRID = Grid()
+
+# Grade regional de 30 m (1" = 1/3600°) da Região Hidrográfica do Guaíba: a caixa da bacia (W -54,55
+# S -30,81 E -49,92 N -28,14) com pelo menos 0,2° de margem, em 39 × 23 blocos de 512 px (~15 km de lado).
+# Não substitui a GRID nacional; as funções recebem uma ou outra pelo argumento `grid`.
+BLOCO = 512
+GRID_GUAIBA = Grid(west=-55.0, north=-27.9, res=1 / 3600, width=39 * BLOCO, height=23 * BLOCO)
