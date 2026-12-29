@@ -108,9 +108,9 @@ critério de pronto da anterior cumprido e registrado aqui. O site e a previsão
 
 | Fase | Situação |
 | --- | --- |
-| 0. Ambiente | critério cumprido em 29/12/2026 (branch `fase0-ambiente`) |
-| 1. Dados estáticos a 30 m da RH Guaíba | critério cumprido em 29/12/2026 (branch `fase1-dados-30m`) |
-| 2. Rótulos de cheia | a fazer |
+| 0. Ambiente | critério cumprido em 29/12/2026 (PR 1, na `main`) |
+| 1. Dados estáticos a 30 m da RH Guaíba | critério cumprido em 29/12/2026 (PR 2, na `main`) |
+| 2. Rótulos de cheia | critério cumprido em 29/12/2026 (branch `fase2-rotulos`) |
 | 3. Retreino e validação | a fazer |
 | 4. Pacotes de área e motor do Prever | a fazer |
 | 5. Novo fluxo do site | a fazer |
@@ -198,6 +198,65 @@ para `out/fontes30/`, nos caminhos do começo do script):
 .\.venv\Scripts\python.exe pipeline/data_static_30m.py relevo   # depois cobertura, solo, drenagem e conferir
 ```
 
+### Fase 2 - Rótulos de cheia (29/12/2026)
+
+`pipeline/labels_cheias.py` grava em `out/labels30/` (fora do git) um GeoTIFF por evento, na grade de 30 m, com quatro
+códigos: 0 observado e seco, 1 inundado, 2 água permanente ou normal da época, 255 não observado. O `meta.json` traz
+fonte, datas, licença, área observada e a conferência de cada evento.
+
+| Critério | Resultado |
+| --- | --- |
+| Cada evento rasterizado | 10 eventos: 3 fontes de maio/2024, 6 cheias pelo GFM no Guaíba e 1 na Bahia |
+| Área conferida com a fonte | maior diferença 2,3% (polígonos da UFRGS: 0,3 a 0,4%; cenas do GFM: 1,2 a 1,6%) |
+| Divisão registrada | `divisao.tif` e tabela abaixo |
+| Testes | 56 no pipeline (10 novos) e 16 no site |
+
+Divisão, pelas sub-bacias da Divisão Hidrográfica Nacional (IBGE e ANA), com ~2 km sem uso entre as partes:
+
+| Parte | Onde | Área |
+| --- | --- | --- |
+| Treino | Taquari/Antas, Caí, Alto e Baixo Jacuí, Vacacaí, Pardo | 75.657 km² |
+| Validação | Sinos, Gravataí | 5.367 km² |
+| Teste | Guaíba e os municípios de Porto Alegre, Canoas e Eldorado do Sul inteiros | 3.111 km² |
+| Teste fora do RS | extremo sul da Bahia (Jucuruçu, Itanhém, Peruípe), grade `GRID_BAHIA` | |
+
+Área inundada, em km², com a área observada entre parênteses:
+
+| Evento | Fonte | Treino | Validação | Teste |
+| --- | --- | --- | --- | --- |
+| `ufrgs_s2` (06 e 08/05/2024) | UFRGS, Sentinel-2 validada, água e lama | 3.150 (61.117) | 299 (5.037) | 395 (2.142) |
+| `ufrgs_planet` (06/05/2024) | UFRGS, Planet/Skysat com FABDEM | 5.187 (24.967) | 441 (1.989) | 456 (1.791) |
+| `emsr720` (04 a 15/05/2024) | Copernicus EMS, vale do Taquari | 37 (246) | | |
+| `gfm_2017_06` | GFM, 30/05 a 11/06/2017 | 530 (8.386) | 97 (1.088) | 56 (1.026) |
+| `gfm_2020_07` | GFM, 08 a 13/07/2020 | 179 (8.373) | 134 (1.085) | 91 (1.026) |
+| `gfm_2023_09` | GFM, 07 a 14/09/2023 | 675 (7.379) | 73 (1.014) | 18 (873) |
+| `gfm_2024_05` | GFM, 04 a 11/05/2024 | 799 (8.129) | 133 (1.074) | 130 (1.027) |
+| `gfm_2025_06` | GFM, 21 a 23/06/2025 | 525 (5.955) | 12 (699) | 13 (888) |
+| `gfm_2026_07` | GFM, 25/07 a 01/08/2026 | 440 (12.143) | 113 (1.081) | 58 (971) |
+| `gfm_bahia_2021_12` | GFM, 09/12/2021 a 09/01/2022 | | | 83 (2.803) |
+
+Como os eventos foram escolhidos:
+
+- Cheias do GFM: mais de 150 mm em 10 dias na bacia (ERA5) e fora de outubro a março. Nesses meses o radar toma arroz
+  irrigado por enchente: em 17/10/2020 ele marca 279 km² inundados com 0 mm de chuva em 10 dias.
+- Fora do RS: na Zona da Mata de MG (fev/2026) o GFM vê só cerca de 1 km² inundado, por causa dos vales estreitos e das
+  cidades. No extremo sul da Bahia vê 83 km².
+- "Observado" no Sentinel-2 é o pixel sem nuvem, sombra ou borda. Ficam sem dado 471 km² de água que a imagem mostra e a
+  UFRGS não mapeou (açudes, arroz, rios estreitos).
+
+O que os rótulos dizem um do outro (onde os dois observaram):
+
+- No vale do Taquari, contra o CEMS (imagem de alta resolução): a Planet/Skysat acha 89% da cheia (IoU 0,67) e a
+  Sentinel-2 acha 59% (IoU 0,48). A imagem é de dias depois do pico no Taquari: o "seco" dela ali não é confiável.
+- O GFM quase não inventa cheia (99% do que marca em maio/2024 está na mancha Sentinel-2), mas acha só metade dela.
+
+Tempo: 14 a 178 s por etapa, com pico de 4,6 GB de RAM. Para refazer: `divisao` e `agua` primeiro, depois os eventos
+(até cinco ao mesmo tempo) e `conferir` no fim:
+
+```powershell
+.\.venv\Scripts\python.exe pipeline/labels_cheias.py divisao   # e as outras etapas, listadas no começo do script
+```
+
 ### Fontes a 30 m e licenças
 | Dado | Fonte | Licença |
 | --- | --- | --- |
@@ -207,6 +266,12 @@ para `out/fontes30/`, nos caminhos do começo do script):
 | Solo | ISRIC SoilGrids 2.0, 250 m, média de 0 a 30 cm; água e cidade com o vizinho mais próximo (16% da janela) | CC BY 4.0 |
 | Limite da bacia | SEMA-RS, camada `rhguaiba_bacia` da base da UFRGS (Zenodo 14617475, v1.4) | CC BY 4.0 |
 | Rios que guiam o fluxo na planície | ANA, Base Hidrográfica Ottocodificada (BHO 6) | o catálogo da ANA diz "O acesso ao dado é livre", sem licença com nome; citar a ANA |
+| Sub-bacias da divisão | IBGE e ANA, Divisão Hidrográfica Nacional, nível micro | sem licença com nome no serviço; citar IBGE e ANA |
+| Manchas de maio/2024 | UFRGS, Zenodo 14617475, v1.4 | CC BY 4.0 |
+| Nuvem e sombra em maio/2024 | Copernicus Sentinel-2 L2A (AWS Open Data) | uso livre com atribuição |
+| Vale do Taquari em maio/2024 | Copernicus EMS Rapid Mapping, EMSR720 | uso livre com citação |
+| Outras cheias e Bahia | Copernicus EMS, Global Flood Monitoring (GFM), catálogo STAC da EODC, sem login | "freely and fully open access", inclusive comercial, com citação: "Contains modified Copernicus Emergency Management Service information [ano]" |
+| Água permanente | JRC Global Surface Water v1.4, 1984-2021, ocorrência acima de 75% | uso livre com citação (Pekel et al. 2016) |
 
 O FABDEM continua só como comparação em Porto Alegre e Canoas, na Fase 3 (CC BY-NC-SA 4.0).
 
@@ -221,6 +286,13 @@ O FABDEM continua só como comparação em Porto Alegre e Canoas, na Fase 3 (CC 
 - Na base da UFRGS, a mancha Planet/Skysat (`rhguaiba_planet-skysat_inundacao_obs_20240506`) foi gerada com cotas do
   FABDEM: não é observação pura e não serve para comparar ANADEM com FABDEM. O rótulo principal é a mancha
   Sentinel-2 validada (06/05/2024, e 08/05/2024 em Sinos e Gravataí).
+- Proposta para o treino (Fase 3): cheia onde a Sentinel-2, o CEMS ou o GFM viram água; fora da perda onde só a
+  Planet/Skysat marca cheia (1.916 km² no treino), porque ali o "seco" da Sentinel-2 não é confiável. No teste vale só a
+  Sentinel-2, que é observação pura.
+- O "seco" do GFM também não é confiável dentro da várzea: usar as cheias dele como positivos.
+- O teste da Bahia é pequeno (83 km²) e a U-Net vai precisar das camadas estáticas de 30 m de `GRID_BAHIA`.
+- `validation_data.py` (validação nacional) junta os deslizamentos do EMSR720 à mancha de inundação: 4,3 km² contra
+  36,5 km² de cheia. O `labels_cheias.py` já separa.
 
 ## Próximos passos
 
