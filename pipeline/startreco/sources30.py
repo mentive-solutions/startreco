@@ -27,8 +27,9 @@ def _blocks(h, w, size=1024):
     return [(r, c, min(size, h - r), min(size, w - c)) for r in range(0, h, size) for c in range(0, w, size)]
 
 
-def _warp_tiles(urls, grid, workers, resampling=Resampling.bilinear, missing_ok=False):
-    """Reprojeta os arquivos para a grade, em blocos e em paralelo; o primeiro com dado vale."""
+def _warp_tiles(urls, grid, workers, resampling=Resampling.bilinear, missing_ok=False, onde=None):
+    """Reprojeta os arquivos para a grade, em blocos e em paralelo; o primeiro com dado vale. Com a máscara onde,
+    só lê os blocos que têm pixels marcados."""
     out = np.full((grid.height, grid.width), np.nan, np.float32)
 
     def one(url, b):
@@ -49,6 +50,8 @@ def _warp_tiles(urls, grid, workers, resampling=Resampling.bilinear, missing_ok=
             raise
         r0, r1, c0, c1 = grid.window(x0, y0, x1, y1)
         bl = [(r0 + r, c0 + c, h, w) for r, c, h, w in _blocks(r1 - r0, c1 - c0)]
+        if onde is not None:
+            bl = [b for b in bl if onde[b[0]:b[0] + b[2], b[1]:b[1] + b[3]].any()]
         with ThreadPoolExecutor(workers) as ex:
             for (r, c, h, w), a in ex.map(lambda b: one(url, b), bl):
                 dst = out[r:r + h, c:c + w]
@@ -63,12 +66,12 @@ def anadem(grid, tiles=("22J", "21J"), workers=12):
     return _warp_tiles([ANADEM.format(t=t) for t in tiles], grid, workers)
 
 
-def glo30(grid, workers=12):
+def glo30(grid, workers=12, onde=None):
     """Copernicus DEM GLO-30, a reserva do ANADEM. Já vem em 1"."""
     w, s, e, n = grid.bounds
     names = [f"Copernicus_DSM_COG_10_{_ns(la)}_00_{_ew(lo)}_00_DEM" for la in range(int(np.floor(s)), int(np.ceil(n)))
              for lo in range(int(np.floor(w)), int(np.ceil(e)))]
-    return _warp_tiles([GLO30.format(n=x) for x in names], grid, workers, missing_ok=True)
+    return _warp_tiles([GLO30.format(n=x) for x in names], grid, workers, missing_ok=True, onde=onde)
 
 
 @numba.njit(parallel=True, cache=True)
