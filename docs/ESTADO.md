@@ -371,7 +371,7 @@ dele é publicado.
 - Fase 4: a cheia comum e a calibração usam a chuva do NASA POWER, e a previsão, a do Open-Meteo. Conferir se as duas têm a mesma
   média antes de publicar; se não, corrigir a do Open-Meteo.
 - Fase 5, mapa do resultado (decisão do Bryam em 29/12): a área prevista em vermelho, com uma zona de risco em volta, para
-  compensar previsões baixas. Proposta: até 200 m da área prevista e no máximo 5 m acima da água do ponto previsto mais perto.
+  compensar previsões baixas: até 200 m da área prevista e no máximo 1,5 m acima da água do ponto previsto mais perto.
   Medido em maio/2024 (distância em metros de verdade, chão sem os prédios), fora da área de teste:
 
   | Zona de risco | Sinos e Gravataí: cheia coberta | área a mais | Taquari (CEMS): cheia coberta | área a mais |
@@ -380,10 +380,11 @@ dele é publicado.
   | 60 m | 85% | 41 km² | 83% | 8 km² |
   | 200 m | 93% | 129 km² | 93% | 28 km² |
   | só altura, até 3 m acima (até 2 km) | 98% | 323 km² | 95% | 12 km² |
-  | **200 m e até 5 m acima** | 93% | 115 km² | 91% | 12 km² |
+  | 200 m e até 5 m acima | 93% | 115 km² | 91% | 12 km² |
+  | **200 m e até 1,5 m acima (escolhida)** | 90% | 91 km² | 86% | 7 km² |
 
-  Só a altura vai bem no vale e se espalha por quilômetros na planície; só a distância sobe o morro no vale. Da zona proposta,
-  alagaram 37% e 46%. O Taquari entrou no treino da U-Net. A zona corrige erro de contorno; não cobre um bairro inteiro que o
+  Só a altura vai bem no vale e se espalha por quilômetros na planície; só a distância sobe o morro no vale. Da zona escolhida,
+  alagaram 39% e 60%. O Taquari entrou no treino da U-Net. A zona corrige erro de contorno; não cobre um bairro inteiro que o
   modelo não marcou. Calcular com 200 m de folga fora do bloco. O mapa não pode depender só da cor: contorno e legenda por escrito.
 - Fase 5: o aviso de previsão provisória precisa dizer que as cheias extremas e o centro de Porto Alegre são subestimados, que o
   alagamento de rua por drenagem não é calculado e que diques, muros e bombas podem mudar o resultado.
