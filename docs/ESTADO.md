@@ -101,6 +101,59 @@ na aba Actions (a nuvem do executor não lê a lista de runs); preencher aqui no
 - Grade de ~0,9 km; sem barragens, bombas, comportas nem maré; a previsão de chuva tem incerteza crescente.
 - Nada rodou em órbita: o conceito do satélite continua só no texto da AI4SDGs.
 
+## Reconstrução a 30 m (Plano v3)
+
+Plano completo no Notion, MENTIVE - StarTreco > Plano v3. Uma branch por fase; a próxima só começa com o
+critério de pronto da anterior cumprido e registrado aqui. O site e a previsão nacional seguem como estão.
+
+| Fase | Situação |
+| --- | --- |
+| 0. Ambiente | critério cumprido em 29/12/2026 (branch `fase0-ambiente`) |
+| 1. Dados estáticos a 30 m da RH Guaíba | a fazer |
+| 2. Rótulos de cheia | a fazer |
+| 3. Retreino e validação | a fazer |
+| 4. Pacotes de área e motor do Prever | a fazer |
+| 5. Novo fluxo do site | a fazer |
+| 6. Testes e publicação | a fazer |
+
+### Fase 0 - Ambiente (29/12/2026)
+
+Máquina: Windows 11, i5-12400, 32 GB de RAM, RTX 4060 de 8 GB (driver 621.47). Python 3.12.9, PyTorch
+2.16.0+cu132, NumPy 2.5.5, rasterio 1.5.2, numba 0.68.1, Node 22.24.0. Tudo instalou por pip e npm, sem conda
+nem WSL2.
+
+| Critério | Resultado |
+| --- | --- |
+| `pytest pipeline/tests` | 37 testes passam (1 novo, do treino na GPU) |
+| Uma época do `train.py` na GPU (`dataset-v1`, 1416 recortes de 128 × 128, lote 16) | 4,8 s com a validação, pico de 401 MiB de VRAM, ONNX confere (erro 1e-6) |
+| `npm run dev` | `index.html` e `navegar.html` abrem sem erro de JavaScript |
+| Playwright | 16 testes passam (desktop e celular) |
+
+Mudança no código: `train.py` ganhou `--device cuda`; o padrão continua `cpu`, então o workflow `train` não muda.
+
+Para montar o ambiente (PowerShell, na raiz do repositório; clone fora do OneDrive, que sincronizaria
+`.venv`, `node_modules` e `out/`):
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cu132
+.\.venv\Scripts\python.exe -m pip install "onnx>=1.16" "onnxruntime>=1.18"
+.\.venv\Scripts\python.exe -m pytest -q pipeline/tests
+cd web; npm ci; npx playwright install chromium; npm run dev
+```
+
+O `requirements-train.txt` é a versão de CPU do Actions: não usar no PC.
+
+### Cuidados para as próximas fases
+
+- O workflow `forecast` usa a Release `model-*` mais recente. O modelo de 30 m precisa de outro prefixo de tag,
+  senão entra na previsão nacional.
+- `physics.volume_by_reach` usa o escoamento médio dos pixels de rio do próprio trecho, não o da bacia a
+  montante. Proposta: corrigir na versão de 30 m, antes de calibrar o `STORE_FRAC` (Fase 3).
+- `validate.py` escolhe a melhor fração no mesmo evento em que mede o resultado. Na Fase 3 a fração vem fixada
+  das sub-bacias de validação.
+
 ## Próximos passos
 
 1. Completar a mancha de maio/2024 (CEMS por AOI de Porto Alegre ou Copernicus Global Flood Monitoring) e
