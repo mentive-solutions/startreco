@@ -156,6 +156,11 @@ https://github.com/mentive-solutions/startreco
 Protótipo. Previsão provisória: não substitui os avisos da Defesa Civil (199) nem dos órgãos oficiais.
 Formato dos arquivos: docs/manifest.md, no repositório.
 
+Licença: Creative Commons Atribuição-NãoComercial-CompartilhaIgual 4.0 Internacional (CC BY-NC-SA 4.0),
+https://creativecommons.org/licenses/by-nc-sa/4.0/deed.pt-br
+Uso gratuito: é proibido vender estes dados ou usá-los em produto ou serviço pago.
+Crédito: "Dados do StarTreco (Mentive), CC BY-NC-SA 4.0", com o endereço acima e as fontes abaixo, que continuam com as licenças delas.
+
 Feito a partir de:
 - Relevo: ANADEM v1.0 (UFRGS e ANA, doi 10.5069/G9736P4G), CC BY 4.0, modificado: rios aprofundados e construções retiradas.
 - Relevo no mar: Copernicus DEM GLO-30. (c) DLR e.V. 2010-2014 e (c) Airbus Defence and Space GmbH 2014-2018, fornecido pelo Copernicus, União

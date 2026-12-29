@@ -1,7 +1,7 @@
 # StarTreco
 
 Previsão de inundação no Brasil: chuva prevista (Open-Meteo) → U-Net → camada física.
-Projeto da Mentive, sem fins comerciais por enquanto. Protótipo em teste: não substitui a Defesa Civil.
+Projeto da Mentive, gratuito e sem fins comerciais. Protótipo em teste: não substitui a Defesa Civil.
 
 Site: https://mentive-solutions.github.io/startreco/
 
@@ -33,6 +33,16 @@ cd web && npm install && npm run dev
 Copernicus DEM GLO-90 (ESA), ESA WorldCover 2021 (CC BY 4.0), ISRIC SoilGrids 2.0 (CC BY 4.0), JRC Global
 Surface Water, Copernicus Emergency Management Service (validação), Open-Meteo (CC BY 4.0), IBGE,
 OpenStreetMap (ODbL). Licenças e limites conhecidos na página Sobre do site. Plano técnico: Notion, MENTIVE - StarTreco > Plano v2.
+
+## Licença
+
+O StarTreco é gratuito, e ninguém pode cobrar por ele. O código é público e pode ser usado, copiado e adaptado sem fins comerciais, inclusive
+por órgãos públicos, Defesa Civil, escolas, universidades e entidades beneficentes.
+
+- Código: [PolyForm Noncommercial 1.0.0](LICENSE).
+- Pacotes de área, previsões e modelos: [CC BY-NC-SA 4.0](LICENCA-DADOS.md), com os créditos das fontes.
+
+Os dados de terceiros continuam com as licenças deles. A API gratuita do Open-Meteo, usada na previsão diária, é só para uso não comercial.
 
 ## Testes do site
 

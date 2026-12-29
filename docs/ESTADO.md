@@ -399,6 +399,11 @@ Decisões:
 mão. Sem ela, o `previsao30` só avisa e o site sai como antes. Passo a passo em `docs/operacao.md`.
 
 ### Fontes a 30 m e licenças
+
+O que o projeto publica (decisão do Bryam em 29/12): nada com uso comercial, para ninguém cobrar por algo que pode salvar
+vidas e bens. Código sob PolyForm Noncommercial 1.0.0 (`LICENSE`); pacotes de área, previsões e modelos sob CC BY-NC-SA 4.0
+(`LICENCA-DADOS.md` e o `FONTES.txt` do `areas30.tar.gz`). Abaixo, o que ele usa.
+
 | Dado | Fonte | Licença |
 | --- | --- | --- |
 | Relevo | ANADEM v1.0 (UFRGS e ANA, doi 10.5069/G9736P4G), terreno sem o viés da vegetação, EGM2008 | CC BY 4.0: os derivados podem ser publicados com atribuição |
