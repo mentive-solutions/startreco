@@ -239,7 +239,7 @@ def figura(a, onde, y, previsoes, box=(-51.45, -30.20, -50.95, -29.80)):
                  extent=(box[0], box[2], box[1], box[3]), aspect=1 / np.cos(np.deg2rad(30)))
         x.set_title(n)
     fig.legend(handles=[Patch(color=c, label=l) for c, l in zip(cores, nomes)], loc="outside lower center", ncol=5)
-    fig.savefig(f"{a.out}/fig_teste.png", dpi=90); plt.close(fig)
+    fig.savefig(f"{a.out}/fig_teste.png", dpi=90, bbox_inches="tight"); plt.close(fig)
 
 
 def relevos(a):

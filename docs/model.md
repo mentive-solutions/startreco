@@ -1,6 +1,7 @@
 # Modelo (U-Net)
 
 Versão em uso: `unet-v2` (Release `model-v2`, 26/12), marcada como provisória no site até superar o HAND na validação.
+O modelo de 30 m da RH Guaíba (`unet30-v1`) está no fim deste arquivo; ele ainda não é usado pelo site.
 
 ## Dataset (`pipeline/dataset.py`, Release `dataset-v1`)
 
@@ -64,3 +65,35 @@ Versão em uso: `unet-v2` (Release `model-v2`, 26/12), marcada como provisória 
 - Próximo passo proposto: completar a mancha de maio/2024 (Copernicus EMS por AOI de Porto Alegre ou o Global
   Flood Monitoring do Copernicus) e então decidir entre baixar o limiar da classe baixa para 0,3 ou combinar
   U-Net e HAND. Treino novo só se, com a mancha completa, a U-Net perder do HAND em área construída.
+
+## U-Net a 30 m, RH Guaíba (`unet30-v1`, 29/12/2026)
+
+Dataset (`pipeline/dataset_30m.py`, `out/dataset30/`, fora do git):
+
+- As mesmas 18 camadas, na grade de 1" (`out/static30/`), normalizadas com a média e o desvio do treino.
+- Alvo binário: cheia de maio/2024 vista pela Sentinel-2. Saem da perda a água permanente, o que não foi observado e, no
+  treino, onde a Planet/Skysat, o CEMS ou o GFM viram cheia e a Sentinel-2 não.
+- Recortes de 256 × 256: 2.233 no treino (passo de 192, deslocados ao acaso até 96 px a cada época) e 121 na validação
+  (sem sobreposição). Divisão por sub-bacia, em `docs/ESTADO.md`, Fase 2.
+
+Treino (`train.py --device cuda --amp --binary --pos-weight 3 --select iou --epochs 16 --patience 99`): BCE + Dice, AdamW
+com a taxa de aprendizado em cosseno até o fim, lote 16, contas em bfloat16. 7,8 min na RTX 4060 (com outro treino ao
+mesmo tempo). ONNX opset 17 conferido com o onnxruntime: erro de 3e-6 no recorte e de 0,003 na probabilidade em 8 blocos
+da bacia.
+
+Escolha do modelo, só pela validação (Sinos e Gravataí), no IoU da U-Net + física:
+
+| Modelo | Parâmetros | U-Net sozinha | U-Net + física |
+| --- | --- | --- | --- |
+| base 32, parada antecipada | 7,77 M | 0,517 | 0,628 |
+| base 32, 16 épocas | 7,77 M | 0,484 | 0,644 |
+| **base 16, 16 épocas (`unet30-v1`)** | 1,94 M | 0,483 | **0,647** |
+| base 32, CEMS e GFM também como cheia no treino | 7,77 M | 0,540 | 0,652 |
+
+- As diferenças são do tamanho da oscilação entre épocas (da segunda em diante, o IoU de validação da U-Net varia de 0,43 a 0,51): os quatro
+  empatam. Ficou o melhor entre os que usam só a Sentinel-2, que também é o menor.
+- A melhor época do `unet30-v1` é a 7 de 16. A U-Net sozinha generaliza menos que a física (0,48 contra 0,56 na
+  validação); o ganho dela é tirar os riachos que a física enche sem precisar.
+- Suscetibilidade da bacia inteira em `out/susc30/susc.tif`: 1 byte por pixel (0 a 250; 255 fora da bacia), 12,7 MB.
+- Resultado no teste reservado: `docs/validacao.md`.
+- A Release deste modelo precisa de outro prefixo de tag: o workflow `forecast` pega a `model-*` mais recente.

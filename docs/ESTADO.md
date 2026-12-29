@@ -110,8 +110,8 @@ critério de pronto da anterior cumprido e registrado aqui. O site e a previsão
 | --- | --- |
 | 0. Ambiente | critério cumprido em 29/12/2026 (PR 1, na `main`) |
 | 1. Dados estáticos a 30 m da RH Guaíba | critério cumprido em 29/12/2026 (PR 2, na `main`) |
-| 2. Rótulos de cheia | critério cumprido em 29/12/2026 (branch `fase2-rotulos`) |
-| 3. Retreino e validação | a fazer |
+| 2. Rótulos de cheia | critério cumprido em 29/12/2026 (PR 3, na `main`) |
+| 3. Retreino e validação | critério cumprido em 29/12/2026 (branch `fase3-treino`) |
 | 4. Pacotes de área e motor do Prever | a fazer |
 | 5. Novo fluxo do site | a fazer |
 | 6. Testes e publicação | a fazer |
@@ -257,6 +257,50 @@ Tempo: 14 a 178 s por etapa, com pico de 4,6 GB de RAM. Para refazer: `divisao` 
 .\.venv\Scripts\python.exe pipeline/labels_cheias.py divisao   # e as outras etapas, listadas no começo do script
 ```
 
+### Fase 3 - Retreino e validação (29/12/2026)
+
+| Critério | Resultado |
+| --- | --- |
+| Teste reservado com mais de 200 km² observados | 394,6 km² (Guaíba, Porto Alegre, Canoas e Eldorado do Sul) |
+| U-Net + física supera o HAND <= 5 m por 0,02 de IoU ou mais | 0,647 contra 0,462: +0,184 (intervalo de 95%: 0,109 a 0,267) |
+| Números em `docs/model.md` e `docs/validacao.md` | sim, com o resultado por município e as falhas |
+| ONNX opset 17 conferido, suscetibilidade em `out/susc30/` | erro de 3e-6; `susc.tif`, 1 byte por pixel |
+| Testes | 79 no pipeline (23 novos) e 16 no site |
+
+Decisões:
+
+- Rótulo: só a Sentinel-2 (decisão do Bryam em 29/12). A Planet/Skysat, o CEMS e o GFM só tiram pixels em dúvida da perda.
+  Contar CEMS e GFM como cheia no treino daria 0,652 em vez de 0,647 na validação: empate.
+- Relevo: fica o ANADEM. O FABDEM perde na validação e só ganha em Porto Alegre (tabela em `docs/validacao.md`).
+- U-Net de base 16, que empatou com a de base 32.
+
+A física a 30 m (`pipeline/startreco/physics30.py`) mudou em relação à nacional. IoU da física sozinha na validação a cada
+passo, contra 0,309 do HAND <= 5 m:
+
+| Passo | Validação |
+| --- | --- |
+| Trechos entre confluências, escoamento médio da bacia a montante | 0,346 |
+| Com remanso (a água do rio principal represa os afluentes) | 0,402 |
+| Com a curva cota × volume suavizada, a várzea dos afluentes no volume e o lago como um trecho só | 0,556 |
+
+Com a fração calibrada no Sinos e no Gravataí, o lago Guaíba sobe 4,9 m. O Taquari em Lajeado e o Jacuí em Rio Pardo chegam
+ao teto da conta, 20 m acima do rio: ali o nível calculado não é confiável, só a mancha.
+
+| Etapa | Tempo | Pico de RAM |
+| --- | --- | --- |
+| `dataset_30m.py` | 99 s | 11,4 GB |
+| `physics_30m.py` | 100 s | 12,7 GB |
+| `train.py` (16 épocas, GPU) | 7,8 min | |
+| `validate_30m.py`: `susc`, `calibrar` e `testar` | 18, 14 e 13 s | 6,7 GB |
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+& $py pipeline/dataset_30m.py
+& $py pipeline/physics_30m.py
+& $py pipeline/train.py --data out/dataset30 --out out/model30 --device cuda --amp --binary --pos-weight 3 --select iou --epochs 16 --patience 99 --version unet30-v1
+& $py pipeline/validate_30m.py chuva   # depois susc, calibrar, testar e relevos
+```
+
 ### Fontes a 30 m e licenças
 | Dado | Fonte | Licença |
 | --- | --- | --- |
@@ -272,23 +316,28 @@ Tempo: 14 a 178 s por etapa, com pico de 4,6 GB de RAM. Para refazer: `divisao` 
 | Vale do Taquari em maio/2024 | Copernicus EMS Rapid Mapping, EMSR720 | uso livre com citação |
 | Outras cheias e Bahia | Copernicus EMS, Global Flood Monitoring (GFM), catálogo STAC da EODC, sem login | "freely and fully open access", inclusive comercial, com citação: "Contains modified Copernicus Emergency Management Service information [ano]" |
 | Água permanente | JRC Global Surface Water v1.4, 1984-2021, ocorrência acima de 75% | uso livre com citação (Pekel et al. 2016) |
+| Chuva da cheia de maio/2024 | Open-Meteo Historical (ERA5), pontos de 0,25° | CC BY 4.0 (Open-Meteo); contém dados do Copernicus Climate Change Service |
 
-O FABDEM continua só como comparação em Porto Alegre e Canoas, na Fase 3 (CC BY-NC-SA 4.0).
+O FABDEM V1-2 (Universidade de Bristol, CC BY-NC-SA 4.0) foi usado só na comparação de relevos da Fase 3. Nada derivado
+dele é publicado.
 
 ### Cuidados para as próximas fases
 
 - O workflow `forecast` usa a Release `model-*` mais recente. O modelo de 30 m precisa de outro prefixo de tag,
   senão entra na previsão nacional.
-- `physics.volume_by_reach` usa o escoamento médio dos pixels de rio do próprio trecho, não o da bacia a
-  montante. Proposta: corrigir na versão de 30 m, antes de calibrar o `STORE_FRAC` (Fase 3).
-- `validate.py` escolhe a melhor fração no mesmo evento em que mede o resultado. Na Fase 3 a fração vem fixada
-  das sub-bacias de validação.
+- **Fase 4, antes de publicar previsão a 30 m: a física alarma com pouca chuva.** Ela não desconta a água que a calha leva
+  sem transbordar. Na área de treino (75.657 km²), 50 mm uniformes em 5 dias marcariam cerca de 970 km², e a chuva de 1 a
+  15/02/2025, quinzena que não está entre as cheias levantadas na Fase 2, cerca de 630 km². Em maio/2024 são 3.350 km²
+  previstos e 3.150 observados. Proposta: descontar um escoamento de calha cheia, calibrado na validação com as outras
+  cheias do GFM e com períodos sem cheia.
+- Fase 4: o nível de um trecho depende dos trechos rio abaixo (remanso), que podem estar fora do bloco. Proposta: o Actions
+  calcula e publica o nível por trecho e dia, e o navegador faz a lâmina e as classes.
+- Fase 5: o aviso de previsão provisória precisa dizer que a área central de Porto Alegre é subestimada.
+- Na versão nacional, `physics.volume_by_reach` usa o escoamento médio dos pixels de rio do próprio trecho, não o da bacia a
+  montante, e `validate.py` escolhe a melhor fração no mesmo evento em que mede. A versão de 30 m já corrige os dois.
 - Na base da UFRGS, a mancha Planet/Skysat (`rhguaiba_planet-skysat_inundacao_obs_20240506`) foi gerada com cotas do
   FABDEM: não é observação pura e não serve para comparar ANADEM com FABDEM. O rótulo principal é a mancha
   Sentinel-2 validada (06/05/2024, e 08/05/2024 em Sinos e Gravataí).
-- Proposta para o treino (Fase 3): cheia onde a Sentinel-2, o CEMS ou o GFM viram água; fora da perda onde só a
-  Planet/Skysat marca cheia (1.916 km² no treino), porque ali o "seco" da Sentinel-2 não é confiável. No teste vale só a
-  Sentinel-2, que é observação pura.
 - O "seco" do GFM também não é confiável dentro da várzea: usar as cheias dele como positivos.
 - O teste da Bahia é pequeno (83 km²) e a U-Net vai precisar das camadas estáticas de 30 m de `GRID_BAHIA`.
 - `validation_data.py` (validação nacional) junta os deslizamentos do EMSR720 à mancha de inundação: 4,3 km² contra

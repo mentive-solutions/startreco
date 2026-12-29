@@ -59,6 +59,67 @@ Segundo evento fora do RS: a API do CEMS não achou ativação EMSR de inundaç�
 fonte aberta: Copernicus Global Flood Monitoring (GFM, manchas observadas por Sentinel-1, licença aberta, desde
 2015), por exemplo o sul da Bahia em dez/2021 ou a Zona da Mata de MG em fev/2026. Decisão do Bryam.
 
+## Validação a 30 m na RH Guaíba (29/12/2026)
+
+`pipeline/validate_30m.py`, com `out/fisica30/` (`physics_30m.py`) e `out/susc30/` (`unet30-v1`). Rótulo: cheia de maio/2024
+vista pela Sentinel-2 (UFRGS), só onde houve observação e fora da água permanente. Chuva: maior soma de 5 dias do ERA5
+entre 20/04 e 08/05/2024, média da bacia a montante de cada trecho (203 mm de chuva, 142 mm de escoamento em média).
+
+Calibração só na validação (Sinos e Gravataí): fração 0,01 do escoamento a montante por km de rio e limiar 0,06 da U-Net.
+Depois disso, uma medida no teste reservado (Guaíba, Porto Alegre, Canoas e Eldorado do Sul), com 394,6 km² de cheia
+observada:
+
+| Método | IoU | Acerto | Precisão | IoU na cidade | Prevista (km²) |
+| --- | --- | --- | --- | --- | --- |
+| **U-Net + física** | **0,647** | 0,805 | 0,766 | 0,537 | 414,8 |
+| Só física | 0,609 | 0,741 | 0,773 | 0,470 | 378,2 |
+| U-Net sozinha | 0,505 | 0,866 | 0,548 | 0,372 | 622,7 |
+| HAND <= 5 m | 0,462 | 0,912 | 0,484 | 0,510 | 743,7 |
+| HAND <= 3 m (o melhor na validação) | 0,458 | 0,735 | 0,548 | 0,272 | 528,8 |
+| HEC-RAS da UFRGS, lago a 5,50 m | 0,609 | 0,993 | 0,612 | 0,640 | 640,9 |
+
+Acerto: parte da cheia observada que foi prevista. Precisão: parte da área prevista que inundou. Cidade: mais de 10% de
+área construída no pixel.
+
+- U-Net + física menos HAND <= 5 m: **+0,184 de IoU**, com intervalo de 95% de 0,109 a 0,267 (sorteio de 136 blocos de
+  ~5 km). O critério da Fase 3 pedia +0,02 em mais de 200 km².
+- Na validação o IoU foi 0,647, igual ao do teste.
+
+Por município, em IoU:
+
+| Município | U-Net + física | HAND <= 5 m | HEC-RAS | Na cidade: U-Net + física | Na cidade: HAND <= 5 m |
+| --- | --- | --- | --- | --- | --- |
+| Porto Alegre | 0,664 | 0,660 | 0,729 | 0,395 | 0,479 |
+| Canoas | 0,823 | 0,705 | 0,769 | 0,718 | 0,578 |
+| Eldorado do Sul | 0,658 | 0,643 | 0,795 | 0,679 | 0,657 |
+
+O que não vai bem:
+
+- **Porto Alegre empata com o HAND e perde dele na área construída.** O modelo não marca a faixa do Centro, do 4º Distrito
+  e do Menino Deus, que inundou. Falta também uma parte da várzea de Eldorado do Sul.
+- O HEC-RAS da UFRGS, modelo hidráulico rodado com o nível do lago já fixado em 5,50 m, vai melhor em Porto Alegre e em
+  Eldorado do Sul. Na área toda ele perde precisão.
+- É um evento só, extremo. O IoU não diz nada sobre chuvas menores (ver os cuidados em `docs/ESTADO.md`).
+- O teste não ficou totalmente às cegas em dois pontos. O erro que levou a tratar o lago como um trecho único apareceu no
+  nível irreal do lago (13 m), que fica na área de teste; a mancha observada ali não foi consultada. E a comparação de
+  relevos, abaixo, mostrou o IoU da física em Porto Alegre e Canoas antes da escolha final da U-Net; nada mudou por causa
+  dela.
+- O evento fora do RS (sul da Bahia) não foi medido: faltam as camadas estáticas de 30 m daquela região.
+
+### ANADEM contra FABDEM
+
+Mesmo fluxo, mesmos rios e mesmo nível da água; muda só o relevo. IoU:
+
+| Área | HAND <= 5 m: ANADEM | HAND <= 5 m: FABDEM | Só física: ANADEM | Só física: FABDEM |
+| --- | --- | --- | --- | --- |
+| Validação (Sinos e Gravataí) | 0,309 | 0,296 | 0,556 | 0,526 |
+| Porto Alegre | 0,660 | 0,674 | 0,619 | 0,670 |
+| Canoas | 0,705 | 0,728 | 0,818 | 0,761 |
+
+**Fica o ANADEM**: ganha na validação e, com a física, em Canoas. O FABDEM ganha em Porto Alegre, mas a licença dele (CC
+BY-NC-SA 4.0) passaria para tudo que fosse publicado. A calibração do nível foi feita com o ANADEM, o que o favorece um
+pouco na coluna da física.
+
 ## Fontes
 
 - Copernicus Emergency Management Service, Rapid Mapping: https://mapping.emergency.copernicus.eu/activations/EMSR720
