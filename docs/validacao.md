@@ -148,6 +148,26 @@ Alguns postos falharam em maio/2024: o maior valor medido pode não ser o pico.
 O radar vê só uma parte: em maio/2024 marcou 27% do que a Sentinel-2 viu. A conta não permite dizer se a previsão exagera nas
 cheias menores; permite dizer que ela não alarma sem cheia.
 
+### Faixas do mapa: vermelho, laranja e amarelo
+
+O mapa mostra a previsão em vermelho e duas faixas de alerta em volta (`physics30.faixas`, regras em `docs/ESTADO.md`). Medido em
+maio/2024 com `validate_30m.py faixas`, fora da área de teste. "Cobre" soma as faixas de dentro.
+
+| Faixa | Planície (Sinos e Gravataí): área | alagou | cobre | Vale do Taquari (CEMS): área | alagou | cobre |
+| --- | --- | --- | --- | --- | --- | --- |
+| Vermelho | 304 km² | 82% | 83% | 35 km² | 72% | 78% |
+| Laranja | 66 km² | 34% | 90% | 5 km² | 57% | 87% |
+| Amarelo | 118 km² | 17% | 97% | 7 km² | 37% | 95% |
+| Fora das três | 4.549 km² | 0,2% | | 69 km² | 2,5% | |
+
+- O vermelho já inclui uma correção do contorno, que junta à previsão as ilhas secas pequenas e o chão colado nela que está na altura
+  da água ou abaixo. O IoU sobe de 0,684 para 0,699 na planície (+0,015; intervalo de 95%: 0,003 a 0,027) e de 0,576 para 0,599
+  no vale (+0,023; 0,015 a 0,030). Só na cidade, na planície, ele vai de 0,640 para 0,636.
+- Passar o laranja inteiro para o vermelho pioraria a planície (IoU 0,677): a cada 100 km² de vermelho, 27 não teriam alagado.
+- Os resultados do teste reservado, mais acima, são de antes dessa correção.
+- As regras foram escolhidas nestas mesmas áreas, e o vale entrou no treino da U-Net. As porcentagens valem para uma cheia extrema com
+  a chuva já conhecida; numa previsão de 10 dias entra também o erro da chuva.
+
 ### Chuva do INPE no lugar da chuva da NASA
 
 Teste com o MERGE do INPE (0,1°, satélite e pluviômetros, diário) no lugar do NASA POWER (0,5°), e com a média das duas. Mesmos

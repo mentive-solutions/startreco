@@ -265,7 +265,7 @@ Tempo: 14 a 178 s por etapa, com pico de 4,6 GB de RAM. Para refazer: `divisao` 
 | U-Net + física supera o HAND <= 5 m por 0,02 de IoU ou mais | 0,670 contra 0,462: +0,208 (intervalo de 95%: 0,106 a 0,312) |
 | Números em `docs/model.md` e `docs/validacao.md` | sim, com o resultado por município e as falhas |
 | ONNX opset 17 conferido, suscetibilidade em `out/susc30/` | erro de 3e-6; `susc.tif`, 1 byte por pixel |
-| Testes | 94 no pipeline (38 novos) e 16 no site |
+| Testes | 96 no pipeline (40 novos) e 16 no site |
 
 O teste reservado foi medido três vezes, porque a física foi revista a pedido do Bryam depois da primeira: 0,647, 0,589 e
 0,670. Ele já não é um teste às cegas (detalhes em `docs/validacao.md`).
@@ -316,7 +316,7 @@ Decisões:
 | `physics_30m.py` | 99 s | 12,9 GB |
 | `train.py` (16 épocas, GPU) | 7,8 min | |
 | `vazao_30m.py`: `calibrar`; as outras etapas | 47 s; até 10 s cada | 1,4 GB |
-| `validate_30m.py`: `susc`, `calibrar`, `testar`, `eventos`, `relevos` | 13 a 43 s cada | 6,7 GB |
+| `validate_30m.py`: `susc`, `calibrar`, `testar`, `eventos`, `relevos`; `faixas` | 13 a 43 s cada; 6 s | 6,7 GB |
 
 ```powershell
 $py = ".\.venv\Scripts\python.exe"
@@ -325,7 +325,7 @@ $py = ".\.venv\Scripts\python.exe"
 & $py pipeline/physics_30m.py
 & $py pipeline/train.py --data out/dataset30 --out out/model30 --device cuda --amp --binary --pos-weight 3 --select iou --epochs 16 --patience 99 --version unet30-v1
 & $py pipeline/vazao_30m.py chuva      # depois postos, onda, regua, calibrar, conferir, comum e exemplo
-& $py pipeline/validate_30m.py susc    # depois calibrar, testar, eventos e relevos
+& $py pipeline/validate_30m.py susc    # depois calibrar, testar, eventos, relevos e faixas
 ```
 
 As etapas `onda`, `regua` e `calibrar` só mostram os valores; quem escolhe grava em `PARAM` e `LAGO_NIVEL`, no `vazao30.py`.
@@ -370,22 +370,18 @@ dele é publicado.
   passa de 65% para 82%.
 - Fase 4: a cheia comum e a calibração usam a chuva do NASA POWER, e a previsão, a do Open-Meteo. Conferir se as duas têm a mesma
   média antes de publicar; se não, corrigir a do Open-Meteo.
-- Fase 5, mapa do resultado (decisão do Bryam em 29/12): a área prevista em vermelho, com uma zona de risco em volta, para
-  compensar previsões baixas: até 200 m da área prevista e no máximo 1,5 m acima da água do ponto previsto mais perto.
-  Medido em maio/2024 (distância em metros de verdade, chão sem os prédios), fora da área de teste:
+- Fase 5, mapa do resultado (decisão do Bryam em 29/12): três faixas, de `physics30.faixas`. O vermelho é a previsão; o laranja e
+  o amarelo são só alerta, por fora dela. Medidas em `docs/validacao.md`.
 
-  | Zona de risco | Sinos e Gravataí: cheia coberta | área a mais | Taquari (CEMS): cheia coberta | área a mais |
-  | --- | --- | --- | --- | --- |
-  | nenhuma | 78% | 0 | 74% | 0 |
-  | 60 m | 85% | 41 km² | 83% | 8 km² |
-  | 200 m | 93% | 129 km² | 93% | 28 km² |
-  | só altura, até 3 m acima (até 2 km) | 98% | 323 km² | 95% | 12 km² |
-  | 200 m e até 5 m acima | 93% | 115 km² | 91% | 12 km² |
-  | **200 m e até 1,5 m acima (escolhida)** | 90% | 91 km² | 86% | 7 km² |
+  | Faixa | Regra | Texto da legenda |
+  | --- | --- | --- |
+  | Vermelho | previsão do modelo, mais as ilhas secas de até 100 pixels e o chão a até 60 m dela que está na altura da água ou abaixo | alagamento previsto |
+  | Laranja | até 200 m da previsão e até 1,5 m acima da água | pode alagar, chance alta |
+  | Amarelo | até 500 m da previsão e até 5 m acima da água | pode alagar, chance baixa: fique de olho |
 
-  Só a altura vai bem no vale e se espalha por quilômetros na planície; só a distância sobe o morro no vale. Da zona escolhida,
-  alagaram 39% e 60%. O Taquari entrou no treino da U-Net. A zona corrige erro de contorno; não cobre um bairro inteiro que o
-  modelo não marcou. Calcular com 200 m de folga fora do bloco. O mapa não pode depender só da cor: contorno e legenda por escrito.
+  O mapa não pode depender só da cor: amarelo listrado, contorno e legenda por escrito. Sem alagamento previsto não há faixa.
+- Fase 4: as faixas precisam do chão sem os prédios em cada pacote de área (a altura pela barreira, sem o relevo, cobre 88% da cheia
+  no Taquari, contra 95%) e de 500 m de folga fora do bloco.
 - Fase 5: o aviso de previsão provisória precisa dizer que as cheias extremas e o centro de Porto Alegre são subestimados, que o
   alagamento de rua por drenagem não é calculado e que diques, muros e bombas podem mudar o resultado.
 - Na versão nacional, `physics.volume_by_reach` usa o escoamento médio dos pixels de rio do próprio trecho, não o da bacia a
