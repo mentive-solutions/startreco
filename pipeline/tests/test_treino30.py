@@ -86,14 +86,21 @@ def test_iou_por_limiar_e_igual_ao_direto():
         assert todos[k] == pytest.approx(m["iou"], abs=6e-4)
 
 
-def test_chuva_media_da_bacia_a_montante():
+def test_chuva_da_bacia_local_e_vazao_a_montante():
+    """A chuva da grade vai para a bacia de cada trecho, e o trecho de baixo recebe a de todos os de cima."""
     pytest.importorskip("rasterio")
-    import validate_30m as v
-    pts = [dict(lat=la, lon=lo, mm=[10.0 * (lo > -51.5), 5.0]) for la in (-30.0, -29.0) for lo in (-52.0, -51.0)]
-    t = dict(prox=np.array([0, 0, 1, 1]), lon=np.array([0, -52.0, -52.0, -51.0]), lat=np.array([0, -29.5, -29.5, -29.5]),
+    import vazao_30m as v
+    from startreco import vazao30
+    xy = np.array([(lo, la) for la in (-30.0, -29.0) for lo in (-52.0, -51.0)]); mm = np.array([[10.0 * (x > -51.5), 5.0] for x, _ in xy], np.float32)
+    t = dict(prox=np.array([0, 0, 1, 1]), lon=np.array([0, -52.0, -51.5, -51.0]), lat=np.array([0, -29.5, -29.5, -29.5]),
              local_km2=np.array([0, 10, 10, 20.0]), area_km2=np.array([0, 40, 10, 20.0]))
-    c = v.chuva_dos_trechos(dict(points=pts), t)
-    assert c.shape == (2, 4) and list(c[0, 1:]) == [5, 0, 10] and list(c[1, 1:]) == [5, 5, 5]
+    c = (v.pesos(xy, t) @ mm).T
+    assert c.shape == (2, 4) and np.allclose(c[0, 1:], [0, 5, 10]) and np.allclose(c[1, 1:], 5)
+    t.update(km=np.array([0, 5.0, 5, 5]), cota=np.array([0, 0, 10.0, 10]), cn=np.full(4, 100.0))
+    seco = np.zeros((5, 4)); p = dict(encosta_dias=0.02, encosta_exp=0.0, lencol=0.0, perda=0.0)
+    q, _ = vazao30.vazao(t, np.r_[c * 20, np.zeros((40, 4), np.float32)], 0.0, p, seco)
+    passou = q.sum(0) * 86400 / 1e3  # mm x km²
+    assert passou[1] == pytest.approx(passou[2] + passou[3] + 10 * (c[:, 1].sum() * 20 - 1), rel=0.02)  # 1 mm fica no solo mínimo
 
 
 def test_intervalo_por_blocos():

@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("pyflwdir")
 import physics_30m
-from startreco import physics30 as p3
+from startreco import physics30 as p3, vazao30
 from startreco.grid import Grid
 
 G = Grid(west=-51.0, north=-30.0, res=1 / 3600, width=60, height=41)
@@ -58,21 +58,21 @@ def test_nivel_enche_a_curva():
 
 
 def test_volume_conservado_no_vale():
-    """O volume da curva no nível calculado é o volume que entrou."""
+    """O volume da curva no nível calculado é o volume que passou da calha."""
     dem, d8, rio = _vale()
     B, R, t = physics_30m.calcula(dem, d8, rio, G, np.full(dem.shape, 75, np.float32))
-    q = np.full(len(t["prox"]), 100.0); h = p3.niveis(t, q, 0.05, com_remanso=False)
+    n = len(t["prox"]); q = np.full(n, 30.0); h = p3.niveis(t, q, np.full(n, 10.0), 2.0, com_remanso=False)
     d = p3.profundidade(B, R, h); area = physics_30m.hydro30.cell_area_km2(G)[:, None] * 1e6
-    k = 1; entrou = 0.1 * t["area_km2"][k] * 1e6 * 0.05 * t["km"][k]
+    k = 1; entrou = 1000 * 2.0 * 20.0 / vazao30.velocidade_na_varzea(t)[k] * t["km"][k]  # m² de seção x comprimento
     guardado = float((d * area)[R == k].sum())
     assert len(t["prox"]) == 2 and 0 < h[k] < p3.HMAX
     assert guardado == pytest.approx(entrou, rel=0.12)  # degrau de 10 cm na curva
 
 
-def test_mais_chuva_mais_agua():
+def test_mais_vazao_mais_agua():
     dem, d8, rio = _vale()
     B, R, t = physics_30m.calcula(dem, d8, rio, G, np.full(dem.shape, 75, np.float32))
-    n = len(t["prox"]); a = [float(p3.profundidade(B, R, p3.niveis(t, np.full(n, q), 0.05)).sum()) for q in (0.0, 20.0, 60.0, 200.0)]
+    n = len(t["prox"]); a = [float(p3.profundidade(B, R, p3.niveis(t, np.full(n, q), np.full(n, 10.0), 2.0)).sum()) for q in (5.0, 20.0, 60.0, 200.0)]
     assert a[0] == 0 and a[1] < a[2] < a[3]
 
 
@@ -109,3 +109,21 @@ def test_suavizacao_conserva_rio_uniforme():
     prox = np.array([0, 0, 1, 2, 3]); km = np.array([0, 2, 4, 1, 3.0]); curva = km[:, None] * np.arange(6)[None, :]
     c = p3.suaviza(curva, km, prox, p3.principal(prox, np.array([0, 5, 4, 3, 2.0])))
     assert np.allclose(c[1:], np.arange(6))  # várzea igual em todo o rio: a curva por km não muda
+
+
+def test_chao_tira_os_predios():
+    """Quarteirão de prédios de 10 m num terreno plano a 3 m; o relevo do satélite mostra 75% da altura deles, borrada."""
+    from scipy import ndimage as ndi
+    h = np.zeros((40, 40), np.float32); h[10:30, 10:30] = 10
+    visto = 3 + physics_30m.PREDIO * ndi.gaussian_filter(h, physics_30m.PREDIO_SIGMA)
+    assert np.allclose(physics_30m.chao(visto, h), 3, atol=1e-4)
+    assert np.allclose(physics_30m.chao(visto, np.zeros_like(h)), visto)  # sem construção mapeada, nada muda
+
+
+def test_lago_guarda_a_area_de_agua():
+    dem = np.full((80, 200), 5.0, np.float32); dem[15:65, 20:190] = 1.0; g = Grid(west=-51.0, north=-30.0, res=1 / 3600, width=200, height=80)
+    d8 = np.where(np.arange(80)[:, None] < 40, 4, 64) * np.ones(200, int); d8[40] = 1; d8[40, -1] = 0; rio = np.zeros(dem.shape, bool); rio[40] = True
+    agua = dem == 1.0; dem[40] -= 0.001 * np.arange(200)
+    _, _, t = physics_30m.calcula(dem, d8.astype(np.uint8), rio, g, np.full(dem.shape, 75, np.float32), agua, np.ones(dem.shape, bool))
+    km2 = float(agua.sum() * physics_30m.hydro30.cell_area_km2(g).mean())
+    assert t["lago_km2"].sum() == pytest.approx(km2, rel=0.02) and t["lago_km2"][0] == 0

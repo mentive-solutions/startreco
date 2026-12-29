@@ -3,17 +3,19 @@
 As mesmas ideias do physics.py (caminho de menor barreira, volume limitado pela chuva a montante, lâmina mínima),
 com estas diferenças:
 1. Trecho é um pedaço de rio entre confluências, de até MAX_KM, e não um bloco quadrado da grade.
-2. O escoamento é a média de toda a bacia a montante do trecho (na versão nacional, só a dos pixels de rio dele).
-3. O volume guardado em cada km de rio é uma fração (frac_km) do escoamento a montante. É a seção cheia de um rio com
-   vazão proporcional a escoamento × área; assim o nível não depende de onde o rio foi cortado.
+2. A água vem da vazão de cada dia (vazao30.py), que depende da chuva de cada dia, do solo e do que ainda desce o rio.
+3. Até a cheia comum (a que o rio tem em metade dos anos) a água fica na calha. O que passa dela enche a várzea: cada km
+   guarda a vazão que sobra dividida pela velocidade da água, que é menor onde o rio é plano ou tem muitas curvas: ali a
+   água se acumula e sobe mais. Assim o nível também não depende de onde o rio foi cortado.
 4. A várzea que um trecho represa nos afluentes conta no volume dele, e a curva cota × volume é suavizada ao longo do
    rio: a largura da várzea muda aos saltos entre trechos vizinhos, o nível da água não.
-5. Um lago é um trecho só, com um nível só: na água plana o fluxo D8 vira vários rios paralelos.
+5. Um lago é um trecho só, com um nível só, que vem da régua: na água plana o fluxo D8 vira vários rios paralelos.
 6. Remanso: a água de um trecho não fica abaixo da superfície do trecho seguinte. É o que enche a foz dos afluentes
    quando o rio principal ou o lago sobe.
 """
 import numba
 import numpy as np
+from . import vazao30
 
 HMAX = 20.0       # m, altura máxima considerada acima do rio
 MIN_DEPTH = 0.30  # m, lâmina mínima
@@ -22,6 +24,7 @@ MAX_KM = 5.0      # comprimento máximo de um trecho
 SEM_B = np.uint16(65535)  # a água não chega nem com HMAX
 SUAVE = 4         # passadas da média de três trechos na curva cota × volume (desvio de uns 5 km)
 LAGO_PX = 33      # ~1 km: água permanente mais larga que isto é lago
+LAGO_MARGEM = 1.0  # m acima da cheia comum em que o lago passa a alagar tudo que fica abaixo do nível dele
 
 
 @numba.njit(cache=True)
@@ -234,11 +237,15 @@ def remanso(nivel, cota, prox):
     return h
 
 
-def niveis(t, q_mm, frac_km, com_remanso=True):
-    """Altura da água por trecho. t: dict com area_km2 (a montante), prox, cota e curva (por km); q_mm: escoamento médio a
-    montante; frac_km: fração do escoamento a montante guardada em cada km de rio."""
-    V = q_mm / 1000.0 * t["area_km2"] * 1e6 * frac_km
-    h = nivel_do_volume(t["curva"], np.nan_to_num(V))
+def niveis(t, q, q_comum, fator, com_remanso=True):
+    """Altura da água por trecho. t: tabela do physics_30m.py; q e q_comum: vazão do dia e da cheia comum (m³/s;
+    nos lagos, o nível em m), do vazao30.vazao; fator: quanto a água da várzea anda mais devagar que 1 m/s num rio que cai 1 m por km (calibrado no validate_30m.py)."""
+    q, q_comum = np.nan_to_num(np.asarray(q, np.float64)), np.nan_to_num(np.asarray(q_comum, np.float64))
+    V = 1000.0 * fator * np.maximum(q - q_comum, 0) / vazao30.velocidade_na_varzea(t)
+    h = nivel_do_volume(t["curva"], V)
+    lago = t.get("lago_km2")
+    if lago is not None and (lago > 0).any():
+        h = np.where(lago > 0, q * np.clip((q - q_comum) / LAGO_MARGEM, 0, 1), h).astype(np.float32)
     if com_remanso:
         h = remanso(h, t["cota"].astype(np.float32), t["prox"])
     return np.minimum(h, HMAX)

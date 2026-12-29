@@ -1,11 +1,12 @@
 """Calibra e testa a previsão a 30 m contra a cheia observada de maio/2024 (Fase 3 do Plano v3).
 
 Etapas, nesta ordem:
-    python pipeline/validate_30m.py chuva      chuva diária do evento (ERA5) nos pontos de 0,25° da bacia
+    python pipeline/vazao_30m.py comum         antes de tudo: cheia comum e vazão diária dos eventos
     python pipeline/validate_30m.py susc       U-Net na bacia inteira -> out/susc30/susc.tif, e conferência do ONNX
-    python pipeline/validate_30m.py calibrar   escolhe frac_km e limiar SÓ nas sub-bacias de validação (Sinos e Gravataí)
+    python pipeline/validate_30m.py calibrar   escolhe fator e limiar SÓ nas sub-bacias de validação (Sinos e Gravataí)
     python pipeline/validate_30m.py testar     mede no teste reservado com a calibração gravada; não escolhe nada
     python pipeline/validate_30m.py relevos    ANADEM contra FABDEM, com o mesmo fluxo e o mesmo nível da água
+    python pipeline/validate_30m.py eventos    área prevista em outras cheias, em período sem cheia e em 200 mm em 2, 5 e 10 dias
 
 Rótulo: Sentinel-2 (ufrgs_s2). Só contam os pixels observados e fora da água permanente. IoU pela área em km².
 Comparados: U-Net + física, U-Net sozinha, só física, HAND <= 5 m e a mancha do HEC-RAS da UFRGS.
@@ -16,17 +17,17 @@ import numba
 import numpy as np
 import rasterio
 from data_static_30m import Medidor, save
-from forecast import ACC_DAYS, scs_runoff
 from labels_cheias import CHEIA, SECO, TESTE, VALIDACAO, TREINO, camada, pinta
+from physics_30m import chao
 from startreco import hydro30, io, physics30, sources30
 from startreco.grid import GRID_GUAIBA, Grid
 
 log = logging.getLogger("validate_30m")
 G = GRID_GUAIBA
-CAIXA = (-54.75, -31.0, -49.75, -28.0)  # bacia com folga, em múltiplos de 0,25° (W S E N)
-EVENTO = ("2024-04-20", "2024-05-08")   # até a segunda imagem da Sentinel-2
+EVENTO, ATE = "2024-05", "2024-05-08"   # até a segunda imagem da Sentinel-2
 ESCALA = 250          # suscetibilidade gravada em 1 byte: 0 a 250
-FRACS = np.round(np.geomspace(1e-4, 1e-1, 31), 6)  # frac_km testadas
+FATORES = np.round(np.geomspace(0.25, 8, 21), 3)  # quanto a água da várzea anda mais devagar que 1 m/s num rio que cai 1 m por km
+GFM = {"2020-07": "2020_07", "2023-09": "2023_09", "2024-05": "2024_05", "2025-06": "2025_06"}  # rótulo do radar em cada evento
 LIMIARES = np.arange(5, 246, 5)  # em unidades de ESCALA (0,02 a 0,98)
 MARGEM, MIN_KM2 = 0.02, 200.0    # critério de pronto da Fase 3
 HECRAS = "rhguaiba_hecras_inundacao_simulada_550cm"
@@ -36,30 +37,11 @@ BLOCO_PX = 180        # ~5 km: tamanho do bloco sorteado no intervalo de confian
 PARTES = {"treino": TREINO, "validacao": VALIDACAO, "teste": TESTE}
 
 
-# ---------- chuva ----------
-def chuva(a):
-    from validation_data import rain_points
-    r = rain_points(CAIXA, *EVENTO)
-    os.makedirs(a.out, exist_ok=True)
-    with open(f"{a.out}/chuva_2024_05.json", "w") as f:
-        json.dump(r, f)
-    return dict(pontos=len(r["points"]), media_total_mm=r["mean_total_mm"], por_dia=dict(zip(r["dates"], r["mean_daily_mm"])))
-
-
-def chuva_dos_trechos(r, t):
-    """Chuva diária (mm) média da bacia a montante de cada trecho: (dias, trechos)."""
-    from scipy.interpolate import RegularGridInterpolator
-    lat = np.unique([p["lat"] for p in r["points"]]); lon = np.unique([p["lon"] for p in r["points"]])
-    mm = np.array([p["mm"] for p in r["points"]]).reshape(len(lat), len(lon), -1)
-    local = RegularGridInterpolator((lat, lon), mm, bounds_error=False, fill_value=None)(np.c_[t["lat"], t["lon"]]).T
-    return np.stack([physics30.soma_a_montante(t["prox"], d * t["local_km2"]) / np.maximum(t["area_km2"], 1e-9) for d in local])
-
-
-def escoamento_do_evento(r, t):
-    """Maior escoamento (mm) em ACC_DAYS dias seguidos, por trecho."""
-    p = chuva_dos_trechos(r, t); s = np.cumsum(np.vstack([np.zeros((1, p.shape[1])), p]), 0)
-    acc = (s[ACC_DAYS:] - s[:-ACC_DAYS]).max(0)
-    return scs_runoff(acc, t["cn"]), acc
+# ---------- vazão ----------
+def vazao_do_evento(a, evento=EVENTO, ate=ATE):
+    """Maior vazão diária de cada trecho no evento, até a data da imagem, e a da cheia comum (m³/s; nos lagos, o nível em m)."""
+    z = np.load(f"{a.vazao}/eventos.npz"); d, q = z[f"d {evento}"], z[f"q {evento}"]
+    return q[d <= np.datetime64(ate)].max(0) if ate else q.max(0), np.load(f"{a.vazao}/comum.npz")["q_comum"]
 
 
 # ---------- U-Net na bacia ----------
@@ -145,28 +127,23 @@ def _tabela_trechos(a):
     return dict(np.load(f"{a.fisica}/trechos.npz"))
 
 
-def _rain(a):
-    return json.load(open(f"{a.out}/chuva_2024_05.json"))
-
-
 def calibrar(a):
-    t = _tabela_trechos(a); q, acc = escoamento_do_evento(_rain(a), t); s = Amostra(a, "validacao")
+    t = _tabela_trechos(a); q, qc = vazao_do_evento(a); s = Amostra(a, "validacao")
     seco = np.zeros(s.y.shape, bool)
     unet = iou_por_limiar(s.susc, ~seco, s.y, s.km2); linhas = []
-    for f in FRACS:
-        d = s.profundidade(physics30.niveis(t, q, f)); molha = d >= physics30.MIN_DEPTH
+    for f in FATORES:
+        d = s.profundidade(physics30.niveis(t, q, qc, f)); molha = d >= physics30.MIN_DEPTH
         c = iou_por_limiar(s.susc, molha, s.y, s.km2); k = int(np.argmax(c))
-        linhas.append(dict(frac_km=float(f), so_fisica=s.mede(molha)["iou"], unet_fisica=round(float(c[k]), 4),
+        linhas.append(dict(fator=float(f), so_fisica=s.mede(molha)["iou"], unet_fisica=round(float(c[k]), 4),
                            limiar=float(LIMIARES[k] / ESCALA), molhada_km2=round(float(s.km2[molha].sum()), 1)))
         log.info("%s", linhas[-1])
     melhor = max(linhas, key=lambda l: l["unet_fisica"]); fis = max(linhas, key=lambda l: l["so_fisica"])
     hs = np.arange(0.5, 15.1, 0.5); hi = [s.mede(s.hand <= h)["iou"] for h in hs]
-    cal = dict(parte="validacao", frac_km=melhor["frac_km"], limiar=melhor["limiar"], frac_km_so_fisica=fis["frac_km"],
+    cal = dict(parte="validacao", fator=melhor["fator"], limiar=melhor["limiar"], fator_so_fisica=fis["fator"],
                limiar_unet=float(LIMIARES[int(np.argmax(unet))] / ESCALA), hand_m=float(hs[int(np.argmax(hi))]),
                iou=dict(unet_fisica=melhor["unet_fisica"], so_fisica=fis["so_fisica"], unet=round(float(unet.max()), 4),
                         hand_5m=s.mede(s.hand <= 5)["iou"], hand_melhor=max(hi)),
-               modelo=json.load(open(f"{a.susc}/meta.json", encoding="utf-8"))["modelo"], chuva_5d_mm=round(float(acc[1:].mean()), 1),
-               escoamento_mm=round(float(q[1:].mean()), 1), curva=linhas)
+               modelo=json.load(open(f"{a.susc}/meta.json", encoding="utf-8"))["modelo"], curva=linhas)
     io.write_meta(f"{a.out}/calibracao.json", cal)
     return {k: v for k, v in cal.items() if k != "curva"}
 
@@ -194,8 +171,8 @@ def testar(a):
     cal = json.load(open(f"{a.out}/calibracao.json", encoding="utf-8"))
     ms = json.load(open(f"{a.susc}/meta.json", encoding="utf-8"))["modelo"]
     assert cal["parte"] == "validacao" and cal["modelo"] == ms, "calibre de novo: a calibração é de outro modelo"
-    t = _tabela_trechos(a); q, _ = escoamento_do_evento(_rain(a), t); s = Amostra(a, "teste")
-    h, hf = (physics30.niveis(t, q, cal[k]) for k in ("frac_km", "frac_km_so_fisica")); lim = round(cal["limiar"] * ESCALA)
+    t = _tabela_trechos(a); q, qc = vazao_do_evento(a); s = Amostra(a, "teste")
+    h, hf = (physics30.niveis(t, q, qc, cal[k]) for k in ("fator", "fator_so_fisica")); lim = round(cal["limiar"] * ESCALA)
     metodos = {
         "U-Net + física": (s.susc >= lim) & (s.profundidade(h) >= physics30.MIN_DEPTH),
         "U-Net sozinha": s.susc >= round(cal["limiar_unet"] * ESCALA),
@@ -243,7 +220,7 @@ def figura(a, onde, y, previsoes, box=(-51.45, -30.20, -50.95, -29.80)):
 
 
 def relevos(a):
-    """ANADEM contra FABDEM: HAND e barreira de cada relevo com o mesmo fluxo, os mesmos rios e o mesmo nível da água."""
+    """ANADEM, ANADEM sem os prédios e FABDEM: HAND e barreira de cada relevo com o mesmo fluxo, os mesmos rios e o mesmo nível da água."""
     r0, r1, c0, c1 = G.window(*CAIXA_RELEVOS); w = ((r0, r1), (c0, c1))
     g = Grid(west=G.west + c0 * G.res, north=G.north - r0 * G.res, res=G.res, width=c1 - c0, height=r1 - r0)
     rd = lambda p: rasterio.open(p).read(1, window=w)
@@ -252,11 +229,11 @@ def relevos(a):
     ok = (y == SECO) | (y == CHEIA); area = np.broadcast_to(hydro30.cell_area_km2(g)[:, None], y.shape)
     cidade = rd(f"{a.static}/lc_built.tif") > 0.1; lab = np.where(rio, trecho, 0).astype(np.int32)
     cal = json.load(open(f"{a.out}/calibracao.json", encoding="utf-8")); t = _tabela_trechos(a)
-    h = physics30.niveis(t, escoamento_do_evento(_rain(a), t)[0], cal["frac_km_so_fisica"])
+    h = physics30.niveis(t, *vazao_do_evento(a), cal["fator_so_fisica"])
     partes = {"validação (Sinos e Gravataí)": ok & (div == VALIDACAO), "Porto Alegre": ok & (mun == 1), "Canoas": ok & (mun == 2)}
     flw = hydro30.raster(d8, g); res = {n: {} for n in partes}
     fab = sources30.fabdem(g, "out/fontes30/fabdem"); ana = rd(f"{a.static}/dem.tif"); falta = float(np.isnan(fab[ok]).mean()); fab = np.where(np.isfinite(fab), fab, ana)
-    for nome, dem in (("ANADEM", ana), ("FABDEM", fab)):
+    for nome, dem in (("ANADEM", ana), ("ANADEM sem prédios", chao(ana, rd(f"{a.static}/predios.tif"))), ("FABDEM", fab)):
         z = hydro30.river_profile(d8, dem, rio, g)
         hand = hydro30._hand(flw.idxs_ds, flw.idxs_seq, rio.ravel(), z.ravel()).reshape(dem.shape)
         B, R = physics30.barreira(hand, lab, int(physics30.HMAX * 100)); d = physics30.profundidade(B, R, h)
@@ -272,7 +249,42 @@ def relevos(a):
     return out
 
 
-ETAPAS = dict(chuva=chuva, susc=susc, calibrar=calibrar, testar=testar, relevos=relevos)
+@numba.njit(parallel=True, cache=True)
+def _areas(B, R, nivel, P, lim, div, km2):
+    """Área prevista (km²) em cada parte da divisão; a posição é o código da parte."""
+    t = np.zeros((B.shape[0], 4))
+    for i in numba.prange(B.shape[0]):
+        for j in range(B.shape[1]):
+            r = R[i, j]
+            if r > 0 and P[i, j] >= lim and P[i, j] != 255 and nivel[r] - B[i, j] / np.float32(100) >= np.float32(physics30.MIN_DEPTH):
+                t[i, div[i, j] & 3] += km2[i]
+    out = np.zeros(4)
+    for i in range(t.shape[0]):
+        out += t[i]
+    return out
+
+
+def eventos(a):
+    """Área prevista fora do teste (treino + validação) em cada evento, contra o que o radar viu, e nos exemplos de 200 mm."""
+    cal = json.load(open(f"{a.out}/calibracao.json", encoding="utf-8")); t = _tabela_trechos(a); lim = round(cal["limiar"] * ESCALA)
+    B, R, P, div = io.load(f"{a.fisica}/barreira.tif"), io.load(f"{a.fisica}/trecho.tif"), io.load(f"{a.susc}/susc.tif"), io.load(f"{a.labels}/divisao.tif")
+    agua = io.load(f"{a.labels}/agua_guaiba.tif") == 1; P[agua] = 255; area = hydro30.cell_area_km2(G); qc = np.load(f"{a.vazao}/comum.npz")["q_comum"]
+    km2 = lambda q: float(_areas(B, R, physics30.niveis(t, q, qc, cal["fator"]), P, lim, div, area)[[TREINO, VALIDACAO]].sum())
+    z = np.load(f"{a.vazao}/eventos.npz"); fora = (div == TREINO) | (div == VALIDACAO); res = dict(eventos={}, exemplos={}, cheia_comum_km2=round(km2(qc)))
+    for e in [k[2:] for k in z.files if k.startswith("q ")]:
+        q = z[f"q {e}"]; r = dict(prevista_km2=round(km2(q.max(0))))
+        if e in GFM:
+            g = io.load(f"{a.labels}/gfm_{GFM[e]}.tif"); r["vista_pelo_radar_km2"] = round(float(((g == CHEIA) & fora).sum(1) @ area))
+        res["eventos"][e] = r; log.info("%s: %s", e, r)
+    y = io.load(f"{a.labels}/ufrgs_s2.tif"); res["eventos"][EVENTO]["vista_pela_sentinel2_km2"] = round(float(((y == CHEIA) & fora).sum(1) @ area))
+    for n in (2, 5, 10):
+        q = np.load(f"{a.vazao}/exemplo_{n}d.npy"); res["exemplos"][f"200 mm em {n} dias"] = [round(km2(x)) for x in q[:10]]
+        log.info("200 mm em %d dias, por dia: %s", n, res["exemplos"][f"200 mm em {n} dias"])
+    io.write_meta(f"{a.out}/eventos.json", res)
+    return res
+
+
+ETAPAS = dict(susc=susc, calibrar=calibrar, testar=testar, relevos=relevos, eventos=eventos)
 
 
 def main():
@@ -282,6 +294,7 @@ def main():
     ap.add_argument("--labels", default="out/labels30")
     ap.add_argument("--data", default="out/dataset30")
     ap.add_argument("--fisica", default="out/fisica30")
+    ap.add_argument("--vazao", default="out/vazao30")
     ap.add_argument("--model", default="out/model30")
     ap.add_argument("--susc", default="out/susc30")
     ap.add_argument("--out", default="out/valid30")
