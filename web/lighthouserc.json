@@ -8,7 +8,6 @@
       ],
       "numberOfRuns": 3,
       "settings": {
-        "preset": "mobile",
         "chromeFlags": "--no-sandbox --headless=new --disable-dev-shm-usage --enable-unsafe-swiftshader",
         "maxWaitForLoad": 60000
       },
