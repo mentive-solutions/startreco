@@ -113,3 +113,34 @@ def test_lago_alaga_pelo_nivel_acima_do_comum():
     h = lambda n: p3.niveis(t, np.where(np.arange(6) == 1, n, 100.0), qc, 1.0)
     assert (h(2.0) == 0).all() and h(5.33)[1] == pytest.approx(5.33) and 0 < h(2.5)[1] < 2.5
     assert np.allclose(h(5.33)[2:], 5.33)  # o lago cheio represa os rios que chegam nele
+
+
+def test_grupo_e_o_primeiro_posto_rio_abaixo():
+    prox = np.array([0, 0, 1, 2, 3, 2, 0])  # postos no 2 e no 4; o 5 entra no 2; o 6 é outro rio
+    assert vz.grupos(prox, [2, 4]).tolist() == [2, 2, 0, 0, 1, 0, 2]
+
+
+def test_sem_medida_a_regua_nao_muda_nada():
+    t = _rede(); c = _chuva(t, 30, 90, 0, 50, dias=12); e = vz.evapo_climatica(np.arange(12))
+    q, est, dv = vz.vazao_com_regua(t, c, e, [2], np.full((12, 1), np.nan)); livre, fim = vz.vazao(t, c, e)
+    assert np.allclose(q, livre, rtol=1e-6) and np.allclose(est, fim) and dv == 0
+
+
+def test_regua_corrige_a_chuva_errada_sem_olhar_o_futuro():
+    """O rio de verdade recebeu o dobro da chuva que o modelo viu. A medida de ontem traz a conta para perto do rio."""
+    t = _rede(12); c = _chuva(t, 40, 60, 50, 0, 30, 0, 0, 20, dias=20); real = vz.vazao(t, 2 * c, 3.0)[0]; m = real[:, [2]].astype(np.float64)
+    livre = vz.vazao(t, c, 3.0)[0]; q, _, _ = vz.vazao_com_regua(t, c, 3.0, [2], m); erro = lambda x, k: np.abs(np.log(x[8:, k] / real[8:, k])).mean()
+    assert q[0, 2] == pytest.approx(livre[0, 2]) and erro(q, 2) < 0.3 * erro(livre, 2) and erro(q, 1) < 0.5 * erro(livre, 1)
+    m2 = m.copy(); m2[10:] = np.nan; assert np.allclose(vz.vazao_com_regua(t, c, 3.0, [2], m2)[0][:11], q[:11])  # o dia só usa medidas de antes
+
+
+def test_medida_absurda_tem_limite():
+    est = np.ones((5, 3)); vz.corrige(est, np.array([1, 0, 1]), np.array([1e6]), np.array([1.0]))
+    assert np.allclose(est[1:4, 1], vz.REGUA_LIMITE ** vz.REGUA_GANHO) and (est[[0, 4]] == 1).all() and (est[:, [0, 2]] == 1).all()
+
+
+def test_nivel_do_lago_volta_aos_poucos_para_o_calculado():
+    t = _rede(queda=0.0); t["lago_km2"] = np.array([0, 500.0, 0, 0, 0, 0]); c = _chuva(t, 0, dias=40); n = np.full(40, np.nan); n[4] = 3.0
+    livre = vz.vazao(t, c, 3.0)[0][:, 1]; q = vz.vazao_com_regua(t, c, 3.0, [], np.zeros((40, 0)), 1, n)[0][:, 1]; d = q - livre
+    assert np.allclose(d[:5], 0) and d[5] == pytest.approx((3.0 - livre[4]) * np.exp(-1 / vz.REGUA_LAGO_DIAS), rel=1e-4)
+    assert (np.diff(d[5:]) < 0).all() and d[-1] < 0.35 * d[5]

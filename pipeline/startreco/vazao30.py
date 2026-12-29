@@ -7,6 +7,8 @@ A mesma chuva em 2 ou em 10 dias dá cheias diferentes porque cada dia muda o es
 3. Rio: a água desce de trecho em trecho, da nascente à foz, com a velocidade da onda de cheia medida entre postos.
    Quem está rio abaixo alaga com a chuva que caiu na nascente, dias depois, mesmo sem chover ali.
 4. Lago: o nível soma a água que chega no dia e a que a lagoa rio abaixo ainda segura, pela régua medida.
+5. Régua: no fim de cada dia, a água guardada na bacia de cada posto é corrigida pela vazão que ele mediu, e o dia seguinte
+   parte dela. É por aí que entram o erro da chuva, as barragens e tudo mais que a conta não sabe.
 As contas são por dia, em PASSOS partes, para a onda não se espalhar demais nos trechos curtos.
 """
 import numba
@@ -22,6 +24,9 @@ INCL_MIN = 1e-5  # m/m: 1 cm por km, o menor que o relevo permite medir
 # Nível do Guaíba (m) = a + b x Q^LAGO_POT + c x L, em 10 mil m³/s. Q: vazão do dia; L: vazão guardada na Lagoa dos Patos, que
 # responde em uns LAGOA_DIAS. Da régua ANA 87450005 com as vazões medidas rio acima (pipeline/vazao_30m.py regua)
 LAGO_NIVEL, LAGO_POT, LAGOA_DIAS = (0.520, 0.302, 1.426), 2.0, 5.0
+# Correção pela régua, escolhida com 2006 a 2017 (pipeline/vazao_30m.py correcao): parte da diferença que entra num dia, maior
+# correção num dia (vezes) e em quantos dias some a diferença entre o nível medido e o calculado no lago
+REGUA_GANHO, REGUA_LIMITE, REGUA_LAGO_DIAS = 0.8, 5.0, 30.0
 
 
 def capacidade_solo(cn):
@@ -125,15 +130,58 @@ def vazao(t, chuva_mm, evapo_mm, param=None, estado=None, guarda=None):
     """Vazão média de cada dia (m³/s) em cada trecho (nos lagos, o nível em m), e o estado no fim, para continuar no dia seguinte.
     t: tabela de trechos do physics_30m.py; chuva_mm: (dias, trechos), a da bacia local; evapo_mm: número, (dias,) ou
     (dias, trechos); guarda: só estes trechos na saída."""
+    roda, est = pronto(t, param, estado)
+    return roda(chuva_mm, evapo_mm, est, guarda), est
+
+
+def pronto(t, param=None, estado=None):
+    """Tudo que não muda de um dia para o outro. Devolve a função que roda os dias, mudando o estado no lugar, e o estado."""
     p = {**PARAM, **(param or {})}; n = len(t["prox"])
     cap = np.maximum(p["solo"] * capacidade_solo(local(t["prox"], t["area_km2"], t["cn"])), 1.0)
     est = estado_inicial(n, cap) if estado is None else np.array(estado, np.float64)
-    e = np.asarray(evapo_mm, np.float32) * np.float32(p["evapo"])
-    e = np.broadcast_to(e[:, None] if e.ndim == 1 else e, chuva_mm.shape)
-    q = _dias(np.ascontiguousarray(chuva_mm, np.float32), np.ascontiguousarray(e), t["prox"].astype(np.int64), t["local_km2"].astype(np.float64),
-              cap, tempo_no_trecho(t, p), p["perda"], p["lencol"], p["lencol_dias"], atraso_da_encosta(t, p), est, PASSOS,
-              np.arange(n) if guarda is None else np.asarray(guarda, np.int64), np.asarray(t.get("lago_km2", np.zeros(n))) > 0, LAGO_NIVEL, LAGO_POT, LAGOA_DIAS)
-    return q, est
+    prox, area, rio, enc = t["prox"].astype(np.int64), t["local_km2"].astype(np.float64), tempo_no_trecho(t, p), atraso_da_encosta(t, p)
+    lago = np.asarray(t.get("lago_km2", np.zeros(n))) > 0; todos = np.arange(n)
+
+    def roda(chuva_mm, evapo_mm, est, guarda=None):
+        e = np.asarray(evapo_mm, np.float32) * np.float32(p["evapo"])
+        e = np.broadcast_to(e[:, None] if e.ndim == 1 else e, chuva_mm.shape)
+        return _dias(np.ascontiguousarray(chuva_mm, np.float32), np.ascontiguousarray(e), prox, area, cap, rio, p["perda"], p["lencol"], p["lencol_dias"],
+                     enc, est, PASSOS, todos if guarda is None else np.asarray(guarda, np.int64), lago, LAGO_NIVEL, LAGO_POT, LAGOA_DIAS)
+    return roda, est
+
+
+def grupos(prox, postos):
+    """Para cada trecho, a posição em postos do primeiro posto rio abaixo (ele incluído); len(postos) se não houver."""
+    g = np.full(len(prox), len(postos)); onde = {int(k): i for i, k in enumerate(postos)}
+    for k in range(1, len(prox)):
+        g[k] = onde.get(k, g[prox[k]] if prox[k] > 0 else len(postos))
+    return g
+
+
+def corrige(est, grupo, medida, calculada):
+    """Ajusta, no lugar, a água da encosta, do lençol e do rio na bacia de cada posto pela razão entre a vazão medida e a
+    calculada. Posto sem medida (NaN ou zero) não corrige nada."""
+    ok = np.isfinite(medida) & (np.nan_to_num(medida) > 0)
+    r = np.where(ok, np.nan_to_num(medida) / np.maximum(calculada, 1e-3), 1.0)
+    est[1:4] *= np.append(np.clip(r, 1 / REGUA_LIMITE, REGUA_LIMITE) ** REGUA_GANHO, 1.0)[grupo]
+
+
+def vazao_com_regua(t, chuva_mm, evapo_mm, postos, medida, lago=None, nivel=None, param=None, estado=None, desvio=0.0, guarda=None, roda=None):
+    """O mesmo que vazao, corrigindo a conta no fim de cada dia medido. postos: trecho de cada posto; medida: (dias, postos) em
+    m³/s, já na área do trecho; lago e nivel: trecho do lago e nível medido (dias,) em m. Dia sem medida é NaN, e a previsão
+    são os dias depois da última medida. A saída de cada dia só usa medidas de dias anteriores. roda: a função de pronto(), para
+    quem chama muitas vezes. Devolve (vazão, estado, desvio)."""
+    roda, est = (roda, np.array(estado, np.float64)) if roda else pronto(t, param, estado); grupo = grupos(t["prox"], postos); cai = np.exp(-1.0 / REGUA_LAGO_DIAS); nd, n = chuva_mm.shape
+    vai = np.arange(n) if guarda is None else np.asarray(guarda, np.int64); e = np.broadcast_to(np.asarray(evapo_mm, np.float32), nd) if np.ndim(evapo_mm) < 2 else evapo_mm
+    out = np.zeros((nd, len(vai)), np.float32)
+    for d in range(nd):
+        q = roda(chuva_mm[d:d + 1], e[d:d + 1], est)[0]; desvio *= cai
+        if lago is not None:
+            livre = float(q[lago]); q[lago] = livre + desvio
+            if nivel is not None and np.isfinite(nivel[d]):
+                desvio = float(nivel[d]) - livre
+        out[d] = q[vai]; corrige(est, grupo, medida[d], q[postos])
+    return out, est, desvio
 
 
 def nivel_do_lago(q, lagoa=None):

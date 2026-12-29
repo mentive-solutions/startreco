@@ -6,6 +6,7 @@
     python pipeline/vazao_30m.py regua      ajusta a relação entre a vazão medida e o nível do Guaíba com 2006 a 2017
     python pipeline/vazao_30m.py calibrar   ajusta o solo e a encosta com 2006 a 2017
     python pipeline/vazao_30m.py conferir   mede em 2018 a 2025, que não entraram no ajuste
+    python pipeline/vazao_30m.py correcao   quanto a régua do dia melhora a previsão, por dias de antecedência
     python pipeline/vazao_30m.py comum      cheia comum de cada trecho (mediana dos máximos de cada ano) e as cheias de estudo
     python pipeline/vazao_30m.py exemplo    200 mm em 2, 5 e 10 dias
 
@@ -114,12 +115,17 @@ def dia_do_ano(d):
     return (d - d.astype("datetime64[Y]")).astype(int) + 1
 
 
-def por_ano(t, c, inicio, fim, param=None, guarda=None):
-    """Roda ano a ano, com o estado passando de um para o outro. Devolve (ano, dias, vazão)."""
-    w = pesos(c["xy"], t); est = None
+def por_ano(t, c, inicio, fim, param=None, guarda=None, regua=None):
+    """Roda ano a ano, com o estado passando de um para o outro. regua: (postos, medida, lago, nivel) na mesma ordem dos dias de
+    c, para corrigir a conta todo dia. Devolve (ano, dias, vazão)."""
+    w = pesos(c["xy"], t); est, dv = None, 0.0
     for y in range(inicio, fim + 1):
         k = c["d"].astype("datetime64[Y]") == D64(str(y)); d = c["d"][k]
-        q, est = vazao30.vazao(t, (w @ c["mm"][:, k]).T, vazao30.evapo_climatica(dia_do_ano(d)), param, est, guarda)
+        r, ev = (w @ c["mm"][:, k]).T, vazao30.evapo_climatica(dia_do_ano(d))
+        if regua is None:
+            q, est = vazao30.vazao(t, r, ev, param, est, guarda)
+        else:
+            q, est, dv = vazao30.vazao_com_regua(t, r, ev, regua[0], regua[1][k], regua[2], regua[3][k], param, est, dv, guarda)
         yield y, d, q
 
 
@@ -284,12 +290,43 @@ def conferir(a):
     return res
 
 
+def correcao(a, dias=(1, 2, 3, 5, 7, 10)):
+    """Previsões refeitas para todos os dias de 2006 a 2025, com a chuva certa e só com as medidas de antes: KGE médio dos postos e do
+    lago por dias de antecedência, com e sem a régua. O ganho e o tempo do lago (vazao30) foram escolhidos com 2006 a 2017."""
+    t0 = tabela(a); i, esc = _alvos(t0); t, g = recorta(t0, i); c = np.load(f"{a.out}/chuva.npz"); d = c["d"]; n = max(dias)
+    r = (pesos(c["xy"], t) @ c["mm"]).T.copy(); ev = vazao30.evapo_climatica(dia_do_ano(d)); o = _obs(a, d); o[:, :-1] /= esc; res = {}; nada = np.full((n, len(POSTOS)), np.nan); roda, _ = vazao30.pronto(t)
+    for nome, (ini, fim) in dict(ajuste=CALIBRA, confere=CONFERE).items():
+        k0, k1 = int(np.searchsorted(d, D64(ini))), min(int(np.searchsorted(d, D64(fim))) + 1, len(d) - n)
+        for modo in ("sem régua", "com régua"):
+            m = o if modo == "com régua" else np.full_like(o, np.nan); prev = np.full((k1 - k0 + n, n, len(i)), np.nan, np.float32)
+            _, est, dv = vazao30.vazao_com_regua(t, r[k0 - 400:k0], ev[k0 - 400:k0], g[:-1], m[k0 - 400:k0, :-1], g[-1], m[k0 - 400:k0, -1])
+
+            def daqui(k, est, dv):
+                prev[k - k0 + np.arange(n), np.arange(n)] = vazao30.vazao_com_regua(t, r[k:k + n], ev[k:k + n], g[:-1], nada, g[-1], None, estado=est, desvio=dv, guarda=g, roda=roda)[0]
+            with ThreadPoolExecutor(GRUPO) as ex:
+                f = []
+                for k in range(k0, k1):
+                    f.append(ex.submit(daqui, k, est, dv))
+                    _, est, dv = vazao30.vazao_com_regua(t, r[k:k + 1], ev[k:k + 1], g[:-1], m[k:k + 1, :-1], g[-1], m[k:k + 1, -1], estado=est, desvio=dv, roda=roda)
+                [x.result() for x in f]
+            w = slice(n, k1 - k0); y = o[k0:k1][w]; kg = {q: [kge(prev[:k1 - k0][w][:, q - 1, j], y[:, j]) for j in range(len(i))] for q in dias}
+            picos = {e: {q: [round(float(np.nanmax(prev[int(np.searchsorted(d, D64(u))) - k0:int(np.searchsorted(d, D64(v))) - k0, q - 1, j]) * (esc[j] if j < len(esc) else 1)), 2) for j in (0, len(i) - 1)] for q in (1, 2, 3)}
+                     for e, (u, v) in EVENTOS.items() if D64(u) > D64(ini) and D64(v) < D64(fim)}
+            res[f"{nome}, {modo}"] = dict(media={q: round(float(np.mean(v)), 3) for q, v in kg.items()}, lago={q: round(v[-1], 3) for q, v in kg.items()}, **({"pico em Muçum (m³/s) e no Guaíba (m)": picos} if picos else {}))
+            log.info("%s, %s: %s", nome, modo, res[f"{nome}, {modo}"])
+    io.write_meta(f"{a.out}/correcao.json", res)
+    return res
+
+
 def comum(a):
     """Cheia comum: a que o rio tem em metade dos anos. Até ela a água fica na calha; a margem de um rio se forma mais ou
-    menos nessa altura. Também grava a vazão diária dos eventos de EVENTOS, para o validate_30m.py."""
-    t = tabela(a); mx, ev = [], {}
+    menos nessa altura. Também grava a vazão diária dos eventos de EVENTOS, para o validate_30m.py. Com a régua, a vazão de cada
+    dia é a prevista na véspera com a chuva certa, como na previsão diária; --sem-regua dá a conta só com a chuva (Fase 3)."""
+    t = tabela(a); mx, ev, rg = [], {}, None
     c = dict(np.load(f"{a.out}/chuva.npz")); inicio, fim = (int(str(x)[:4]) for x in c["d"][[0, -1]])
-    for y, d, q in por_ano(t, c, inicio, fim):
+    if not a.sem_regua:
+        i, esc = _alvos(t); o = _obs(a, c["d"]); rg = (i[:-1], o[:, :-1] / esc, i[-1], o[:, -1])
+    for y, d, q in por_ano(t, c, inicio, fim, regua=rg):
         if y > inicio:  # o primeiro ano só enche o solo e os rios
             mx.append(q.max(0))
         for e, (i, f) in EVENTOS.items():
@@ -299,7 +336,7 @@ def comum(a):
     qc = np.median(mx, 0).astype(np.float32)
     np.savez_compressed(f"{a.out}/comum.npz", q_comum=qc, param=json.dumps(vazao30.PARAM))
     np.savez_compressed(f"{a.out}/eventos.npz", **{f"d {e}": x[0] for e, x in ev.items()}, **{f"q {e}": x[1] for e, x in ev.items()})
-    return dict(anos=len(mx), **{POSTOS[c][0]: round(float(qc[acha(t, *POSTOS[c][1:])])) for c in POSTOS})
+    return dict(anos=len(mx), regua=not a.sem_regua, **{POSTOS[c][0]: round(float(qc[acha(t, *POSTOS[c][1:])])) for c in POSTOS})
 
 
 def exemplo(a, total=200.0, dias=(2, 5, 10)):
@@ -317,12 +354,13 @@ def exemplo(a, total=200.0, dias=(2, 5, 10)):
     return res
 
 
-ETAPAS = dict(chuva=chuva, postos=postos, onda=onda, regua=regua, calibrar=calibrar, conferir=conferir, comum=comum, exemplo=exemplo)
+ETAPAS = dict(chuva=chuva, postos=postos, onda=onda, regua=regua, calibrar=calibrar, conferir=conferir, correcao=correcao, comum=comum, exemplo=exemplo)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("etapa", choices=list(ETAPAS)); ap.add_argument("--fisica", default="out/fisica30"); ap.add_argument("--out", default="out/vazao30")
+    ap.add_argument("--sem-regua", action="store_true", help="cheia comum e eventos só com a chuva, como na Fase 3")
     ap.add_argument("--param", help="parametros.json de uma calibração, para testar no lugar de vazao30.PARAM")
     a = ap.parse_args(); logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s"); os.makedirs(a.out, exist_ok=True)
     if a.param:
