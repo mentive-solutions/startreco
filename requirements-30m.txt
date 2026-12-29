@@ -1,0 +1,6 @@
+# Extras do pipeline de 30 m (rodam no PC e nos testes; a previsão diária não usa)
+pyflwdir>=0.6
+pyogrio>=0.10
+geopandas>=1.0
+psutil>=5.9
+matplotlib>=3.8

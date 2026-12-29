@@ -1,0 +1,178 @@
+"""Fontes públicas na grade regional de 30 m (1"), usadas pelo data_static_30m.py.
+
+Como em sources.py, tudo é lido por HTTP só na janela da bacia, sem baixar os arquivos inteiros.
+"""
+import logging, os
+from concurrent.futures import ThreadPoolExecutor
+import numba
+import numpy as np
+import rasterio
+from rasterio.enums import Resampling
+from rasterio.vrt import WarpedVRT
+from rasterio.windows import Window
+from .sources import WORLDCOVER, _ew, _ns
+
+log = logging.getLogger(__name__)
+ENV = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.vrt",
+           GDAL_HTTP_MAX_RETRY="6", GDAL_HTTP_RETRY_DELAY="2", GDAL_HTTP_TIMEOUT="120", VSI_CACHE="TRUE")
+ANADEM = "/vsicurl/https://metadados.snirh.gov.br/files/anadem_v1_tiles/anadem_v1_{t}.tif"
+GLO30 = "/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/{n}/{n}.tif"
+WC_URL = ("/vsicurl/https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/"
+          "ESA_WorldCover_10m_2021_v200_{la}{lo}_Map.tif")
+WC_DEG = 12000   # pixels por grau do WorldCover (10 m)
+SOIL250 = "/vsicurl/https://files.isric.org/soilgrids/latest/data/{v}/{v}_{d}_mean.vrt"
+
+
+def _blocks(h, w, size=1024):
+    return [(r, c, min(size, h - r), min(size, w - c)) for r in range(0, h, size) for c in range(0, w, size)]
+
+
+def _warp_tiles(urls, grid, workers, resampling=Resampling.bilinear, missing_ok=False, onde=None):
+    """Reprojeta os arquivos para a grade, em blocos e em paralelo; o primeiro com dado vale. Com a máscara onde,
+    só lê os blocos que têm pixels marcados."""
+    out = np.full((grid.height, grid.width), np.nan, np.float32)
+
+    def one(url, b):
+        r, c, h, w = b
+        with rasterio.Env(**ENV):
+            with rasterio.open(url) as src, WarpedVRT(src, crs="EPSG:4326", transform=grid.transform, width=grid.width,
+                                                      height=grid.height, resampling=resampling, nodata=-9999,
+                                                      dtype="float32") as v:
+                return b, v.read(1, window=Window(c, r, w, h))
+
+    for url in urls:
+        try:
+            with rasterio.Env(**ENV), rasterio.open(url) as src:
+                x0, y0, x1, y1 = src.bounds
+        except rasterio.errors.RasterioIOError:
+            if missing_ok:  # oceano: o tile não existe
+                continue
+            raise
+        r0, r1, c0, c1 = grid.window(x0, y0, x1, y1)
+        bl = [(r0 + r, c0 + c, h, w) for r, c, h, w in _blocks(r1 - r0, c1 - c0)]
+        if onde is not None:
+            bl = [b for b in bl if onde[b[0]:b[0] + b[2], b[1]:b[1] + b[3]].any()]
+        with ThreadPoolExecutor(workers) as ex:
+            for (r, c, h, w), a in ex.map(lambda b: one(url, b), bl):
+                dst = out[r:r + h, c:c + w]
+                m = np.isnan(dst) & (a > -9000) & np.isfinite(a)
+                dst[m] = a[m]
+        log.info("%s: %d blocos", os.path.basename(url), len(bl))
+    return out
+
+
+def anadem(grid, tiles=("22J", "21J"), workers=12):
+    """ANADEM v1.0 (UFRGS/ANA, CC BY 4.0): terreno sem o viés da vegetação, EGM2008, bilinear para a grade."""
+    return _warp_tiles([ANADEM.format(t=t) for t in tiles], grid, workers)
+
+
+def glo30(grid, workers=12, onde=None):
+    """Copernicus DEM GLO-30, a reserva do ANADEM. Já vem em 1"."""
+    w, s, e, n = grid.bounds
+    names = [f"Copernicus_DSM_COG_10_{_ns(la)}_00_{_ew(lo)}_00_DEM" for la in range(int(np.floor(s)), int(np.ceil(n)))
+             for lo in range(int(np.floor(w)), int(np.ceil(e)))]
+    return _warp_tiles([GLO30.format(n=x) for x in names], grid, workers, missing_ok=True, onde=onde)
+
+
+@numba.njit(parallel=True, cache=True)
+def _class_percent(wc, lut, n, H, W):
+    """Percentual exato de cada classe por pixel de 1". Cada pixel de saída cobre 10/3 pixels do WorldCover:
+    em terços de pixel, 10 unidades de saída contra 3 de entrada, e os pesos somam 100."""
+    out = np.zeros((n, H, W), np.uint8)
+    val = np.zeros((H, W), np.uint8)
+    for i in numba.prange(H):
+        ui = 10 * i
+        for j in range(W):
+            uj = 10 * j
+            for a in range(ui // 3, (ui + 9) // 3 + 1):
+                wa = min(3 * a + 3, ui + 10) - max(3 * a, ui)
+                for b in range(uj // 3, (uj + 9) // 3 + 1):
+                    v = wc[a, b]
+                    if v == 0:
+                        continue
+                    p = wa * (min(3 * b + 3, uj + 10) - max(3 * b, uj))
+                    val[i, j] += p
+                    k = lut[v]
+                    if k >= 0:
+                        out[k, i, j] += p
+    return out, val
+
+
+def worldcover_percent(grid, workers=12):
+    """ESA WorldCover 2021 (10 m) em percentual por classe (0 a 100, uint8) e o percentual com dado."""
+    names = list(WORLDCOVER)
+    w, s, e, n = grid.bounds
+    c0, r0 = round((w + 180) * WC_DEG), round((90 - n) * WC_DEG)  # origem em pixels globais do WorldCover
+    H, W = -(-grid.height * 10 // 3), -(-grid.width * 10 // 3)
+    wc = np.zeros((H, W), np.uint8)
+    jobs = []
+    for la in range(int(np.floor(s / 3) * 3), int(np.ceil(n)), 3):
+        for lo in range(int(np.floor(w / 3) * 3), int(np.ceil(e)), 3):
+            tr, tc = (90 - (la + 3)) * WC_DEG, (lo + 180) * WC_DEG  # canto noroeste do tile
+            a0, a1 = max(r0, tr) - tr, min(r0 + H, tr + 3 * WC_DEG) - tr
+            b0, b1 = max(c0, tc) - tc, min(c0 + W, tc + 3 * WC_DEG) - tc
+            if a1 <= a0 or b1 <= b0:
+                continue
+            url = WC_URL.format(la=_ns(la), lo=_ew(lo))
+            for a in range(a0 // 2048 * 2048, a1, 2048):  # alinhado aos blocos do COG
+                for b in range(b0 // 2048 * 2048, b1, 2048):
+                    x0, x1, y0, y1 = max(a, a0), min(a + 2048, a1), max(b, b0), min(b + 2048, b1)
+                    jobs.append((url, x0, x1, y0, y1, x0 + tr - r0, y0 + tc - c0))
+
+    def one(j):
+        url, x0, x1, y0, y1, dr, dc = j
+        with rasterio.Env(**ENV), rasterio.open(url) as src:
+            wc[dr:dr + x1 - x0, dc:dc + y1 - y0] = src.read(1, window=Window(y0, x0, y1 - y0, x1 - x0))
+
+    with ThreadPoolExecutor(workers) as ex:
+        list(ex.map(one, jobs))
+    log.info("WorldCover: %d blocos lidos", len(jobs))
+    lut = np.full(256, -1, np.int8)
+    for k, nm in enumerate(names):
+        lut[WORLDCOVER[nm]] = k
+    pct, val = _class_percent(wc, lut, len(names), grid.height, grid.width)
+    return names, pct, val
+
+
+def fill_nearest(a):
+    """Preenche os buracos com o vizinho válido mais próximo; devolve (camada, fração preenchida)."""
+    from scipy import ndimage as ndi
+    bad = ~np.isfinite(a)
+    if not bad.any():
+        return a, 0.0
+    idx = ndi.distance_transform_edt(bad, return_distances=False, return_indices=True)
+    return a[tuple(idx)], float(bad.mean())
+
+
+def soilgrids250(var, grid, depths=("0-5cm", "5-15cm", "15-30cm"), pad=0.1):
+    """SoilGrids 2.0 (250 m), média de 0 a 30 cm ponderada pela espessura, bilinear para a grade.
+    O SoilGrids não tem dado em água e em parte das cidades: usa o vizinho mais próximo, ainda a 250 m."""
+    from rasterio.warp import reproject, transform_bounds
+    from rasterio.windows import from_bounds
+    thick = {"0-5cm": 5, "5-15cm": 10, "15-30cm": 15}
+    w, s, e, n = grid.bounds
+
+    def janela(src):
+        b = transform_bounds("EPSG:4326", src.crs, w - pad, s - pad, e + pad, n + pad)
+        return from_bounds(*b, transform=src.transform).round_offsets().round_lengths()
+
+    with rasterio.Env(**ENV), rasterio.open(SOIL250.format(v=var, d=depths[0])) as src:
+        win = janela(src); tr, crs = src.window_transform(win), src.crs
+    lay = {d: np.zeros((win.height, win.width), np.float32) for d in depths}
+
+    def one(j):  # o VRT aponta para milhares de arquivos pequenos: em fila, a espera da rede domina
+        d, (r, c, h, k) = j
+        with rasterio.Env(**ENV), rasterio.open(SOIL250.format(v=var, d=d)) as src:
+            lay[d][r:r + h, c:c + k] = src.read(1, window=Window(win.col_off + c, win.row_off + r, k, h))
+
+    with ThreadPoolExecutor(12) as ex:
+        list(ex.map(one, [(d, b) for d in depths for b in _blocks(win.height, win.width, 450)]))
+    acc = 0.0
+    for d in depths:
+        a = lay[d]; a[a <= 0] = np.nan
+        acc = acc + a * thick[d]
+    src250, filled = fill_nearest(acc / sum(thick[d] for d in depths))
+    out = np.full((grid.height, grid.width), np.nan, np.float32)
+    reproject(src250, out, src_transform=tr, src_crs=crs, dst_transform=grid.transform, dst_crs="EPSG:4326",
+              resampling=Resampling.bilinear, src_nodata=np.nan, dst_nodata=np.nan, num_threads=8)
+    return out, filled

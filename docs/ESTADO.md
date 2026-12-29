@@ -109,7 +109,7 @@ critério de pronto da anterior cumprido e registrado aqui. O site e a previsão
 | Fase | Situação |
 | --- | --- |
 | 0. Ambiente | critério cumprido em 29/12/2026 (branch `fase0-ambiente`) |
-| 1. Dados estáticos a 30 m da RH Guaíba | a fazer |
+| 1. Dados estáticos a 30 m da RH Guaíba | critério cumprido em 29/12/2026 (branch `fase1-dados-30m`) |
 | 2. Rótulos de cheia | a fazer |
 | 3. Retreino e validação | a fazer |
 | 4. Pacotes de área e motor do Prever | a fazer |
@@ -145,6 +145,71 @@ cd web; npm ci; npx playwright install chromium; npm run dev
 
 O `requirements-train.txt` é a versão de CPU do Actions: não usar no PC.
 
+### Fase 1 - Dados estáticos a 30 m (29/12/2026)
+
+`pipeline/data_static_30m.py` gera as mesmas 18 camadas da grade nacional na grade regional `GRID_GUAIBA`: 1",
+19.968 × 11.776 px, blocos de 512 px, oeste -55,0 e norte -27,9. Saída em `out/static30/` (22 GeoTIFF, 4,8 GB,
+fora do git), com um `meta_<etapa>.json` por etapa. A grade nacional não mudou.
+
+| Critério | Resultado |
+| --- | --- |
+| Camadas completas sem buracos | 0 pixels sem dado dentro da bacia, nas 18 camadas |
+| Figuras de HAND e rios | `out/static30/fig_porto_alegre.png` e `fig_lajeado.png`, conferidas a olho |
+| Tempo e memória | tabela abaixo |
+| Testes | 46 no pipeline (9 novos) e 16 no site |
+
+| Etapa | Tempo | Pico de RAM |
+| --- | --- | --- |
+| `relevo` | 73 s | 3,0 GB |
+| `cobertura` | 59 s | 4,3 GB |
+| `solo` | 250 s | 5,0 GB |
+| `drenagem` | 124 s | 9,4 GB |
+| `conferir` | 100 s | 5,6 GB |
+
+Conferência da drenagem:
+
+- Bacia calculada a partir da saída do lago (-51,12; -30,41): 86.535 km², contra 85.575 km² do limite da SEMA-RS,
+  IoU 0,987. Da diferença, 979 km² são a margem norte da Lagoa dos Patos, que entra logo depois da foz.
+- Rios calculados contra a ANA, dentro da bacia, com tolerância de 3 px (90 m):
+
+| Rios com área a montante de | Rede da ANA com rio calculado perto | Área a montante a até 10% da ANA | Rio calculado sobre água do WorldCover |
+| --- | --- | --- | --- |
+| 10 km² ou mais | 82,8% | 73,7% | 13,3% |
+| 100 km² ou mais | 82,4% | 87,0% | 29,4% |
+| 1.000 km² ou mais | 90,9% | 91,7% | 75,0% |
+
+Como a drenagem funciona, e por quê:
+
+- O fluxo sai da busca pelo fundo do vale (`hydro30._d8_carve`), sem preencher depressões: o rio atravessa aterros
+  e pontes. O pyflwdir faz o acúmulo. O HAND é medido no relevo original.
+- Na planície (cota abaixo de 50 m) o relevo não define o leito: sem ajuda, só 45% da rede da ANA tinha rio
+  calculado a até 90 m. Por isso o fluxo é guiado por um rebaixo de 3 m nos rios da ANA e na água do WorldCover,
+  que levou esse número a 66%. O rebaixo só decide a direção e não entra no HAND.
+- A comparação com a ANA deixou de ser independente, já que ela guia o fluxo. A água do WorldCover também guia.
+- O limiar de rio ficou em 10 km², como no plano.
+- O ANADEM não representa diques nem o muro da Mauá: o HAND de áreas protegidas de Porto Alegre e Canoas é baixo
+  como o da várzea.
+
+Para refazer (as três primeiras podem rodar ao mesmo tempo; os GeoPackages da UFRGS e da ANA são baixados à mão
+para `out/fontes30/`, nos caminhos do começo do script):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-30m.txt
+.\.venv\Scripts\python.exe pipeline/data_static_30m.py relevo   # depois cobertura, solo, drenagem e conferir
+```
+
+### Fontes a 30 m e licenças
+| Dado | Fonte | Licença |
+| --- | --- | --- |
+| Relevo | ANADEM v1.0 (UFRGS e ANA, doi 10.5069/G9736P4G), terreno sem o viés da vegetação, EGM2008 | CC BY 4.0: os derivados podem ser publicados com atribuição |
+| Relevo de reserva | Copernicus DEM GLO-30, só onde falta ANADEM (o mar, 8,3% da grade; na bacia não falta nada) | uso livre com atribuição |
+| Cobertura | ESA WorldCover 2021 v200 (10 m), fração exata por pixel | CC BY 4.0 |
+| Solo | ISRIC SoilGrids 2.0, 250 m, média de 0 a 30 cm; água e cidade com o vizinho mais próximo (16% da janela) | CC BY 4.0 |
+| Limite da bacia | SEMA-RS, camada `rhguaiba_bacia` da base da UFRGS (Zenodo 14617475, v1.4) | CC BY 4.0 |
+| Rios que guiam o fluxo na planície | ANA, Base Hidrográfica Ottocodificada (BHO 6) | o catálogo da ANA diz "O acesso ao dado é livre", sem licença com nome; citar a ANA |
+
+O FABDEM continua só como comparação em Porto Alegre e Canoas, na Fase 3 (CC BY-NC-SA 4.0).
+
 ### Cuidados para as próximas fases
 
 - O workflow `forecast` usa a Release `model-*` mais recente. O modelo de 30 m precisa de outro prefixo de tag,
@@ -153,6 +218,9 @@ O `requirements-train.txt` é a versão de CPU do Actions: não usar no PC.
   montante. Proposta: corrigir na versão de 30 m, antes de calibrar o `STORE_FRAC` (Fase 3).
 - `validate.py` escolhe a melhor fração no mesmo evento em que mede o resultado. Na Fase 3 a fração vem fixada
   das sub-bacias de validação.
+- Na base da UFRGS, a mancha Planet/Skysat (`rhguaiba_planet-skysat_inundacao_obs_20240506`) foi gerada com cotas do
+  FABDEM: não é observação pura e não serve para comparar ANADEM com FABDEM. O rótulo principal é a mancha
+  Sentinel-2 validada (06/05/2024, e 08/05/2024 em Sinos e Gravataí).
 
 ## Próximos passos
 
