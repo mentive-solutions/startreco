@@ -129,13 +129,18 @@ def _hand(ds, seq, stream, z):
     return out
 
 
-def hand(flw, d8, dem, stream, grid):
-    """Altura (m) de cada pixel acima do rio em que ele deságua, no relevo original."""
+def river_profile(d8, dem, stream, grid):
+    """O relevo com a cota dos rios ajustada para só descer até a foz."""
     sub = raster(np.where(stream, d8, np.uint8(D8_NODATA)), grid)  # só os rios
     z = np.where(np.isfinite(dem), dem, 0.0).astype(np.float32)
     adj = sub.dem_adjust(z)
     z[stream] = adj[stream]
-    del adj, sub
+    return z
+
+
+def hand(flw, d8, dem, stream, grid):
+    """Altura (m) de cada pixel acima do rio em que ele deságua, no relevo original."""
+    z = river_profile(d8, dem, stream, grid)
     return _hand(flw.idxs_ds, flw.idxs_seq, stream.ravel(), z.ravel()).reshape(dem.shape)
 
 

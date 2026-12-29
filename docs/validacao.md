@@ -59,9 +59,181 @@ Segundo evento fora do RS: a API do CEMS não achou ativação EMSR de inundaç�
 fonte aberta: Copernicus Global Flood Monitoring (GFM, manchas observadas por Sentinel-1, licença aberta, desde
 2015), por exemplo o sul da Bahia em dez/2021 ou a Zona da Mata de MG em fev/2026. Decisão do Bryam.
 
+## Validação a 30 m na RH Guaíba (29/12/2026)
+
+`pipeline/validate_30m.py`, com `out/fisica30/` (`physics_30m.py`), `out/vazao30/` (`vazao_30m.py`) e `out/susc30/`
+(`unet30-v1`). Rótulo: cheia de maio/2024 vista pela Sentinel-2 (UFRGS), só onde houve observação e fora da água permanente. A
+água vem do balanço diário, com a chuva do NASA POWER; vale o maior nível de cada trecho até 08/05/2024, data da segunda imagem.
+
+### A mancha de maio/2024
+
+Calibração só na validação (Sinos e Gravataí): fator 1,414 da água na várzea e limiar 0,06 da U-Net. IoU na validação: 0,684 com
+a U-Net e a física, 0,647 só com a física, 0,483 só com a U-Net, 0,309 com o HAND <= 5 m.
+
+Teste reservado (Guaíba, Porto Alegre, Canoas e Eldorado do Sul), com 394,6 km² de cheia observada:
+
+| Método | IoU | Acerto | Precisão | IoU na cidade | Prevista (km²) |
+| --- | --- | --- | --- | --- | --- |
+| **U-Net + física** | **0,670** | 0,804 | 0,801 | 0,684 | 395,9 |
+| Só física | 0,667 | 0,826 | 0,777 | 0,708 | 419,3 |
+| U-Net sozinha | 0,505 | 0,866 | 0,548 | 0,372 | 622,7 |
+| HAND <= 5 m | 0,462 | 0,912 | 0,484 | 0,510 | 743,7 |
+| HAND <= 3 m (o melhor na validação) | 0,458 | 0,735 | 0,548 | 0,272 | 528,8 |
+| HEC-RAS da UFRGS, lago a 5,50 m | 0,609 | 0,993 | 0,612 | 0,640 | 640,9 |
+
+Acerto: parte da cheia observada que foi prevista. Precisão: parte da área prevista que inundou. Cidade: mais de 10% de
+área construída no pixel.
+
+- U-Net + física menos HAND <= 5 m: **+0,208 de IoU**, com intervalo de 95% de 0,106 a 0,312 (sorteio de 136 blocos de ~5 km).
+  O critério da Fase 3 pedia +0,02 em mais de 200 km².
+- No teste, a U-Net quase não acrescenta à física (0,670 contra 0,667). Na validação acrescenta 0,037.
+
+Por município, em IoU:
+
+| Município | U-Net + física | HAND <= 5 m | HEC-RAS | Na cidade: U-Net + física | Na cidade: HAND <= 5 m |
+| --- | --- | --- | --- | --- | --- |
+| Porto Alegre | 0,781 | 0,660 | 0,729 | 0,681 | 0,479 |
+| Canoas | 0,847 | 0,705 | 0,769 | 0,757 | 0,578 |
+| Eldorado do Sul | 0,594 | 0,643 | 0,795 | 0,700 | 0,657 |
+
+Parte da cheia observada que foi marcada, por área:
+
+| Área | Primeira versão | Agora | Agora, com o nível medido do Guaíba (5,33 m) |
+| --- | --- | --- | --- |
+| Centro Histórico | 9% | 43% | 46% |
+| 4º Distrito | 24% | 86% | 86% |
+| Menino Deus e Cidade Baixa | 19% | 31% | 52% |
+| Eldorado do Sul | | 65% | 82% |
+
+**O teste foi medido três vezes e já não é às cegas.** A primeira versão deu 0,647 (chuva de 5 dias, relevo com os prédios); a
+segunda, 0,589 (balanço diário, com a água chegando ao Guaíba uma semana atrasada); esta, 0,670. As causas dos erros foram
+procuradas em Porto Alegre, dentro da área de teste. Os números da física, porém, foram escolhidos sem a mancha do teste: a onda
+e a régua com os postos da ANA, o solo com a vazão de 2006 a 2017, os prédios com os pontos cotados e o fator da várzea com o
+Sinos e o Gravataí. Uma medida às cegas pede outra cheia ou outra região.
+
+### Os rios, dia a dia
+
+Vazão calculada com a chuva contra a medida pela ANA. KGE: 1 é igual ao medido. Os anos de 2018 a 2025 não entraram no ajuste.
+
+| Posto | KGE 2006-2017 | KGE 2018-2025 | Cheia comum medida e calculada | Maio/2024 medido e calculado |
+| --- | --- | --- | --- | --- |
+| Taquari em Muçum | 0,83 | 0,69 | 5.239 e 3.884 m³/s | 13.963 e 6.769 m³/s |
+| Sinos em Campo Bom | 0,66 | 0,69 | 471 e 545 m³/s | 745 e 1.017 m³/s |
+| Caí em Barca do Caí | 0,83 | 0,86 | 884 e 873 m³/s | 1.346 e 1.780 m³/s |
+| Caí em Nova Palmira | 0,70 | 0,75 | 770 e 703 m³/s | 2.695 e 1.472 m³/s |
+| Jacuí em Dona Francisca | 0,73 | 0,73 | 2.508 e 2.552 m³/s | 3.951 e 4.849 m³/s |
+| Jacuí em Passo São Lourenço | 0,80 | 0,87 | 3.361 e 3.622 m³/s | 3.904 e 8.174 m³/s |
+| Jacuí em Rio Pardo | 0,87 | 0,80 | 4.573 e 4.514 m³/s | 9.561 e 10.435 m³/s |
+| Nível do Guaíba | 0,68 | 0,67 | 2,06 e 1,95 m | 5,33 m em 05/05 e 3,99 m em 07/05 |
+
+Alguns postos falharam em maio/2024: o maior valor medido pode não ser o pico.
+
+- Velocidade da onda: a vazão medida num posto, levada pela rede do modelo, foi comparada com a do posto seguinte. A melhor foi
+  3,5 km/h (correlação média de 0,892 em 2006-2017 e 0,900 em 2018-2025), sem usar chuva.
+- Nível do Guaíba: com a vazão medida rio acima, a curva escolhida dá 4,40 m em maio de 1941 (medidos 4,63 m na média do dia) e
+  4,35 m em maio/2024 (5,33 m), que ficou fora da escolha.
+
+### Outras cheias e período sem cheia
+
+Área prevista no treino e na validação, com a mesma calibração, contra a que o radar viu (GFM):
+
+| Evento | Prevista (km²) | Radar (km²) |
+| --- | --- | --- |
+| Julho/2020 | 811 | 313 |
+| Setembro/2023 | 1.973 | 749 |
+| Maio/2024 | 3.791 | 932 (a Sentinel-2 viu 3.450) |
+| Junho/2025 | 1.633 | 537 |
+| 1 a 20/02/2025, sem cheia | 0 | |
+
+O radar vê só uma parte: em maio/2024 marcou 27% do que a Sentinel-2 viu. A conta não permite dizer se a previsão exagera nas
+cheias menores; permite dizer que ela não alarma sem cheia.
+
+### Faixas do mapa: vermelho, laranja e amarelo
+
+O mapa mostra a previsão em vermelho e duas faixas de alerta em volta (`physics30.faixas`, regras em `docs/ESTADO.md`). Medido em
+maio/2024 com `validate_30m.py faixas`, fora da área de teste. "Cobre" soma as faixas de dentro.
+
+| Faixa | Planície (Sinos e Gravataí): área | alagou | cobre | Vale do Taquari (CEMS): área | alagou | cobre |
+| --- | --- | --- | --- | --- | --- | --- |
+| Vermelho | 304 km² | 82% | 83% | 35 km² | 72% | 78% |
+| Laranja | 66 km² | 34% | 90% | 5 km² | 57% | 87% |
+| Amarelo | 118 km² | 17% | 97% | 7 km² | 37% | 95% |
+| Fora das três | 4.549 km² | 0,2% | | 69 km² | 2,5% | |
+
+- O vermelho já inclui uma correção do contorno, que junta à previsão as ilhas secas pequenas e o chão colado nela que está na altura
+  da água ou abaixo. O IoU sobe de 0,684 para 0,699 na planície (+0,015; intervalo de 95%: 0,003 a 0,027) e de 0,576 para 0,599
+  no vale (+0,023; 0,015 a 0,030). Só na cidade, na planície, ele vai de 0,640 para 0,636.
+- Passar o laranja inteiro para o vermelho pioraria a planície (IoU 0,677): a cada 100 km² de vermelho, 27 não teriam alagado.
+- Os resultados do teste reservado, mais acima, são de antes dessa correção.
+- As regras foram escolhidas nestas mesmas áreas, e o vale entrou no treino da U-Net. As porcentagens valem para uma cheia extrema com
+  a chuva já conhecida; numa previsão de 10 dias entra também o erro da chuva.
+
+### Chuva do INPE no lugar da chuva da NASA
+
+Teste com o MERGE do INPE (0,1°, satélite e pluviômetros, diário) no lugar do NASA POWER (0,5°), e com a média das duas. Mesmos
+anos (2005 a 2025); cada chuva foi calibrada do mesmo jeito, só com os anos até 2017. Os números da NASA mudam um pouco em relação às tabelas
+acima porque lá a série começa em 1995. A área de teste não foi medida com o INPE.
+
+| Medida | NASA | INPE | Média das duas |
+| --- | --- | --- | --- |
+| Rios em 2018-2025, KGE médio dos 8 postos | 0,757 | 0,761 | 0,788 |
+| Erro típico dos picos, 1 é sem erro | 1,33 | 1,40 | 1,34 |
+| Pico em Muçum em maio/2024 (medido 13.963 m³/s) | 6.769 | 8.432 | 8.118 |
+| Pico do Guaíba em maio/2024 (medido 5,33 m) | 3,99 m | 4,36 m | 4,19 m |
+| Mancha de maio/2024 na validação, IoU | 0,679 | 0,630 | 0,671 |
+| Área prevista em julho/2020 (radar 313 km²) | 707 | 1.564 | 1.200 |
+| Área prevista em setembro/2023 (radar 749 km²) | 2.118 | 2.575 | 2.308 |
+| Área prevista em junho/2025 (radar 537 km²) | 1.693 | 2.526 | 2.182 |
+| Área prevista em fevereiro/2025, sem cheia | 0 | 0 | 0 |
+
+Diferença de IoU na validação, com intervalo de 95%: INPE menos NASA -0,049 (-0,084 a -0,020); média menos NASA -0,008 (-0,020 a
+0,004).
+
+**Fica a NASA.** O INPE sozinho empata nos rios, melhora os picos do Taquari e do Guaíba e piora a mancha. A média melhora 6 dos 8
+postos e empata na mancha, mas prevê de 9% a 70% mais área nas cheias menores, e o radar não permite dizer se isso é erro. Nenhuma das
+duas resolve os picos extremos.
+
+### O que não vai bem
+
+- **Cheias extremas saem baixas.** O Taquari em Muçum fica na metade do medido e o Guaíba 1,3 m abaixo em maio/2024. A causa
+  provável é a chuva: o ponto de 0,5° do NASA POWER alisa as tempestades. Com a chuva do INPE o pico de Muçum sobe 25%, e ainda
+  fica em 60% do medido.
+- Metade do Centro Histórico e do Menino Deus ainda não é marcada: o relevo sem prédios segue acima do chão em alguns quarteirões.
+- Em Eldorado do Sul a U-Net + física perde do HAND <= 5 m (0,594 contra 0,643), por causa do nível baixo do Guaíba.
+- Não entram: alagamento de rua por drenagem, diques, muro, comportas, bombas e a operação das barragens.
+- O vento e o mar também mudam o nível do Guaíba, e não estão no cálculo.
+- Os outros lagos e reservatórios usam a curva do Guaíba, que não foi conferida neles.
+- É uma cheia só com mancha completa. O evento fora do RS (sul da Bahia) não foi medido.
+
+### Relevo
+
+Mesmo fluxo, mesmos rios e mesmo nível da água; muda só o relevo. IoU:
+
+| Área | HAND <= 5 m: ANADEM | sem prédios | FABDEM | Só física: ANADEM | sem prédios | FABDEM |
+| --- | --- | --- | --- | --- | --- | --- |
+| Validação (Sinos e Gravataí) | 0,309 | 0,309 | 0,296 | 0,651 | 0,647 | 0,621 |
+| Porto Alegre | 0,660 | 0,689 | 0,674 | 0,767 | 0,796 | 0,795 |
+| Canoas | 0,705 | 0,755 | 0,728 | 0,850 | 0,840 | 0,784 |
+
+**Fica o ANADEM sem os prédios**: ganha ou empata com o FABDEM nas três áreas, com licença aberta (a do FABDEM, CC BY-NC-SA 4.0,
+passaria para tudo que fosse publicado).
+
+Altura do relevo menos a dos pontos cotados da prefeitura (2010), nos lugares que inundaram:
+
+| Bairro | ANADEM | ANADEM sem prédios |
+| --- | --- | --- |
+| Centro Histórico | +5,7 m | +1,1 m |
+| 4º Distrito | +3,0 m | +0,4 m |
+| Menino Deus | +3,5 m | +0,5 m |
+
 ## Fontes
 
 - Copernicus Emergency Management Service, Rapid Mapping: https://mapping.emergency.copernicus.eu/activations/EMSR720
 - API pública do CEMS: https://mapping.emergency.copernicus.eu/about/how-to-harvest-cems-mapping-data/emergency-response-data/
 - Open-Meteo Historical Weather API (ERA5).
+- NASA POWER, chuva diária: https://power.larc.nasa.gov/
+- INPE, MERGE diário (CC BY 4.0), usado só na comparação: https://data.inpe.br/bdc/stac/v1/collections/prec_merge_daily-1
+  (Rozante et al. 2010; Rozante 2024, https://doi.org/10.3390/rs16244722)
+- ANA, Hidroweb, vazão e nível dos rios: https://www.snirh.gov.br/hidroweb/
+- Google Open Buildings 2.5D Temporal (CC BY 4.0): https://sites.research.google/gr/open-buildings/temporal/
 - Copernicus Global Flood Monitoring (proposta para o segundo evento): https://global-flood.emergency.copernicus.eu/

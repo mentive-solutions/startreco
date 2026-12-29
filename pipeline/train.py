@@ -6,6 +6,10 @@ nos positivos, escolha da época e do limiar pelo melhor IoU de validação (lim
 "threshold" e usado pela previsão). AdamW, semente fixa, limite de tempo. Métricas na validação e no Guaíba:
 IoU (alvo > 0,05), AUC e acerto em área construída (lc_built > 0,1).
 
+A 30 m (dataset_30m.py) os recortes são lidos direto da grade inteira, e no treino cada um sai deslocado ao acaso:
+    python pipeline/train.py --data out/dataset30 --out out/model30 --device cuda --amp --base 32 --binary
+                             --pos-weight 3 --select iou --version unet30-v1
+
 Uso: python pipeline/train.py --data out/dataset --out out/model [--epochs 40] [--hours 5] [--device cuda]
 Saída: model.pt, model.onnx (opset 17, conferido com onnxruntime), metrics.json, norm.json.
 """
@@ -32,6 +36,37 @@ def load_split(path):
         torch.from_numpy(d["m"].astype(np.float32))
 
 
+class Recortes:
+    """Recortes (n, canais, lado, lado) lidos de uma grade grande sob demanda; aceita índice por tensor ou fatia, como
+    os tensores de load_split. sorteio: deslocamento máximo, em pixels, somado à origem de cada recorte."""
+
+    def __init__(self, a, origens, size, f=None, sorteio=0, rng=None):
+        self.a = a if a.ndim == 3 else a[None]
+        self.o, self.size, self.f, self.sorteio, self.rng = np.asarray(origens), size, f, sorteio, rng
+        self.shape = (len(self.o), self.a.shape[0], size, size)
+
+    def __len__(self):
+        return len(self.o)
+
+    def __getitem__(self, i):
+        o = self.o[i.numpy() if torch.is_tensor(i) else i]
+        if self.sorteio:
+            o = o + self.rng.integers(-self.sorteio, self.sorteio + 1, o.shape)
+            o = np.clip(o, 0, np.array(self.a.shape[1:]) - self.size)
+        v = np.stack([self.a[:, r:r + self.size, c:c + self.size] for r, c in o])
+        return torch.from_numpy((self.f(v) if self.f else v).astype(np.float32))
+
+
+def load_grade(data, parte, alvo="s2", sorteio=0, seed=0):
+    """(X, Y, M) do dataset de 30 m. X, Y e M sorteiam os mesmos deslocamentos (mesma semente, mesma ordem de uso)."""
+    t = json.load(open(os.path.join(data, "tiles.json")))
+    x = np.load(os.path.join(data, "x.npy"), mmap_mode="r"); y = np.load(os.path.join(data, f"y_{alvo}.npy"))
+    k = dict(treino=1, validacao=2)[parte]
+    y = np.where(np.load(os.path.join(data, "divisao.npy")) == k, y, 255).astype(np.uint8)  # o recorte pode passar da divisa
+    novo = lambda a, f=None: Recortes(a, t[parte], t["size"], f, sorteio, np.random.default_rng(seed))
+    return novo(x), novo(y, lambda v: v == 1), novo(y, lambda v: v != 255)
+
+
 def loss_fn(logit, y, m, w_dice=1.0, pos_weight=1.0, binary=False):
     if binary:
         y = (y > POS_THR).float()
@@ -56,7 +91,7 @@ def auc(score, label):
 
 @torch.no_grad()
 def evaluate(model, X, Y, M, built_idx=None, built_ch=None, bs=32, max_px=2_000_000, seed=0, thr=0.5,
-             loss_kw=None):
+             loss_kw=None, amp=False):
     model.eval()
     dev = next(model.parameters()).device  # os recortes ficam na RAM; só o lote vai para a GPU
     loss_kw = loss_kw or {}
@@ -68,7 +103,9 @@ def evaluate(model, X, Y, M, built_idx=None, built_ch=None, bs=32, max_px=2_000_
     rng = np.random.default_rng(seed)
     for k in range(0, len(X), bs):
         x, y, m = (t[k:k + bs].to(dev) for t in (X, Y, M))
-        lo = model(x)
+        with torch.autocast(dev.type, torch.bfloat16, enabled=amp):
+            lo = model(x)
+        lo = lo.float()
         tot_loss += float(loss_fn(lo, y, m, **loss_kw)) * len(x); n += len(x)
         p = torch.sigmoid(lo)
         pr = (p > thr) & (m > 0); gt = (y > POS_THR) & (m > 0)
@@ -115,9 +152,12 @@ def export_onnx(model, path, in_ch, size=128):
 
 
 def train(data, out, epochs=40, hours=5.0, bs=16, lr=2e-3, patience=6, seed=0, base=16, levels=4, threads=None,
-          version="unet-v1", binary=False, pos_weight=1.0, w_dice=1.0, select="loss", device="cpu"):
+          version="unet-v1", binary=False, pos_weight=1.0, w_dice=1.0, select="loss", device="cpu", amp=False,
+          alvo="s2"):
     """select: "loss" (perda de validação, v1) ou "iou" (melhor IoU de validação com limiar ajustado, v2).
-    device: "cpu" (padrão, usado no Actions) ou "cuda". O export para ONNX é sempre conferido na CPU."""
+    device: "cpu" (padrão, usado no Actions) ou "cuda". O export para ONNX é sempre conferido na CPU.
+    amp: contas em bfloat16 na GPU (metade da memória, mais rápido); a perda continua em float32.
+    alvo: só no dataset de 30 m, "s2" ou "todas" (dataset_30m.py)."""
     loss_kw = dict(binary=binary, pos_weight=pos_weight, w_dice=w_dice)
     set_seed(seed)
     if threads:
@@ -125,8 +165,13 @@ def train(data, out, epochs=40, hours=5.0, bs=16, lr=2e-3, patience=6, seed=0, b
     os.makedirs(out, exist_ok=True)
     norm = json.load(open(os.path.join(data, "norm.json")))
     names = [c["name"] for c in norm["channels"]]
-    Xtr, Ytr, Mtr = load_split(os.path.join(data, "train.npz"))
-    Xva, Yva, Mva = load_split(os.path.join(data, "val.npz"))
+    grade = os.path.exists(os.path.join(data, "x.npy"))
+    if grade:
+        Xtr, Ytr, Mtr = load_grade(data, "treino", alvo, sorteio=96, seed=seed)
+        Xva, Yva, Mva = load_grade(data, "validacao")
+    else:
+        Xtr, Ytr, Mtr = load_split(os.path.join(data, "train.npz"))
+        Xva, Yva, Mva = load_split(os.path.join(data, "val.npz"))
     built_ch = names.index("lc_built") if "lc_built" in names else None
     built_thr = None
     if built_ch is not None:
@@ -143,11 +188,15 @@ def train(data, out, epochs=40, hours=5.0, bs=16, lr=2e-3, patience=6, seed=0, b
         for k in range(0, len(Xtr), bs):
             i = perm[k:k + bs]
             x, y, m = (t.to(device) for t in augment(Xtr[i], Ytr[i], Mtr[i]))
-            opt.zero_grad(); l = loss_fn(model(x), y, m, **loss_kw); l.backward(); opt.step(); tl += float(l) * len(i)
+            opt.zero_grad()
+            with torch.autocast(torch.device(device).type, torch.bfloat16, enabled=amp):
+                lo = model(x)
+            l = loss_fn(lo.float(), y, m, **loss_kw); l.backward(); opt.step(); tl += float(l) * len(i)
         sched.step()
-        ev = evaluate(model, Xva, Yva, Mva, built_thr, built_ch, loss_kw=loss_kw)
+        ev = evaluate(model, Xva, Yva, Mva, built_thr, built_ch, loss_kw=loss_kw, amp=amp)
         hist.append(dict(epoch=ep, train_loss=tl / len(Xtr), **{f"val_{k}": v for k, v in ev.items()}))
-        log.info("época %d: treino %.4f, val %.4f, IoU %.3f, AUC %.3f", ep, tl / len(Xtr), ev["loss"], ev["iou"], ev["auc"])
+        log.info("época %d: treino %.4f, val %.4f, IoU %.3f (%.3f no limiar %.2f), AUC %.3f, %.0f s", ep, tl / len(Xtr),
+                 ev["loss"], ev["iou"], ev["best_thr_iou"], ev["best_thr"], ev["auc"], time.time() - t0)
         score = ev["loss"] if select == "loss" else -ev["best_thr_iou"]
         if score < best - 1e-4:
             best, best_ep, wait, best_thr = score, ep, 0, ev["best_thr"]
@@ -162,13 +211,15 @@ def train(data, out, epochs=40, hours=5.0, bs=16, lr=2e-3, patience=6, seed=0, b
     metrics = dict(model_version=version, params=n_params(model), base=base, levels=levels, seed=seed, device=str(device),
                    best_epoch=best_ep, minutes=round((time.time() - t0) / 60, 1), channels=names,
                    threshold=thr, loss=dict(binary=binary, pos_weight=pos_weight, w_dice=w_dice), select=select,
+                   amp=amp, **(dict(alvo=alvo) if grade else {}),
                    val=evaluate(model, Xva, Yva, Mva, built_thr, built_ch, thr=thr, loss_kw=loss_kw), history=hist)
     gp = os.path.join(data, "guaiba.npz")
     if os.path.exists(gp):
         Xg, Yg, Mg = load_split(gp)
         if len(Xg):
             metrics["guaiba"] = evaluate(model, Xg, Yg, Mg, built_thr, built_ch, thr=thr, loss_kw=loss_kw)
-    metrics["onnx_max_abs_err"] = export_onnx(model.cpu(), os.path.join(out, "model.onnx"), Xtr.shape[1])
+    metrics["onnx_max_abs_err"] = export_onnx(model.cpu(), os.path.join(out, "model.onnx"), Xtr.shape[1],
+                                              size=Xtr.shape[-1])
     with open(os.path.join(out, "metrics.json"), "w") as f:
         json.dump(metrics, f, indent=2)
     shutil.copy(os.path.join(data, "norm.json"), os.path.join(out, "norm.json"))
@@ -191,12 +242,18 @@ def main():
     ap.add_argument("--select", choices=["loss", "iou"], default="loss")
     ap.add_argument("--patience", type=int, default=6)
     ap.add_argument("--device", choices=["cpu", "cuda"], default="cpu", help="cuda = treino na GPU do PC")
+    ap.add_argument("--amp", action="store_true", help="contas em bfloat16 na GPU")
+    ap.add_argument("--base", type=int, default=16, help="canais do primeiro nível da U-Net")
+    ap.add_argument("--alvo", choices=["s2", "todas"], default="s2", help="só no dataset de 30 m")
     a = ap.parse_args()
     if a.device == "cuda" and not torch.cuda.is_available():
         ap.error("--device cuda: o PyTorch instalado não enxerga a GPU")
+    if a.amp and a.device != "cuda":
+        ap.error("--amp só vale com --device cuda")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     m = train(a.data, a.out, a.epochs, a.hours, a.bs, a.lr, patience=a.patience, seed=a.seed, version=a.version,
-              binary=a.binary, pos_weight=a.pos_weight, w_dice=a.w_dice, select=a.select, device=a.device)
+              base=a.base, binary=a.binary, pos_weight=a.pos_weight, w_dice=a.w_dice, select=a.select, device=a.device,
+              amp=a.amp, alvo=a.alvo)
     print(json.dumps({k: v for k, v in m.items() if k != "history"}, indent=2))
 
 

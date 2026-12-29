@@ -118,3 +118,12 @@ def test_mar_fica_sem_dado_e_bacia_fecha_no_exutorio():
     r, c = hydro30.outlet(np.where(land, acc, 0), g, lon[30], lat[69], raio_km=0.2)
     m = hydro30.upstream_mask(flw, r, c, dem.shape)
     assert abs((m * area[:, None]).sum() - acc[r, c]) < 1e-6 and not m[70:].any()
+
+
+def test_celula_s2_de_lugares_conhecidos():
+    """Códigos públicos das células S2: Nova York 89c25, Paris 47e66, Londres 48760, São Francisco 80858."""
+    pytest.importorskip("rasterio")
+    from startreco import sources30
+    c = sources30.celula_s2([40.7128, 48.8566, 51.5074, 37.7749], [-74.0060, 2.3522, -0.1278, -122.4194])
+    assert [f"{int(x):016x}"[:5] for x in c] == ["89c25", "47e66", "48760", "80858"]
+    assert {f"{int(x):016x}"[0] for x in sources30.celula_s2([-30.03, -8.05, -12.97], [-51.23, -34.9, -38.5])} <= {"0", "8", "9"}

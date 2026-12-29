@@ -6,6 +6,7 @@ outra, e a drenagem precisa das três:
     python pipeline/data_static_30m.py cobertura   lc_* (7 classes)
     python pipeline/data_static_30m.py solo        soil_clay, soil_sand, soil_hsg
     python pipeline/data_static_30m.py drenagem    fdir, log_acc, stream, hand, up_*
+    python pipeline/data_static_30m.py predios     altura média das construções (usa bacia e cobertura)
     python pipeline/data_static_30m.py conferir    buracos, área da bacia, rios da ANA e figuras
 
 Saída: GeoTIFF em blocos de 512 px na grade GRID_GUAIBA (EPSG:4326, 1") e um meta_<etapa>.json com fontes,
@@ -152,6 +153,14 @@ def drenagem(out, grid, a):
               "WorldCover; acúmulo com pyflwdir; HAND no relevo original contra o perfil do rio ajustado"))
 
 
+def predios(out, grid, a):
+    """Altura das construções, para tirar os prédios do relevo na física (o ANADEM só tira a vegetação)."""
+    onde = (io.load(f"{out}/bacia.tif") > 0) & (np.nan_to_num(io.load(f"{out}/lc_built.tif")) > 0.1)
+    h, coberto, quadros = sources30.predios(grid, onde)
+    return dict(layers=dict(predios=save(out, "predios", h, grid)), coberto_na_cidade=round(coberto, 4), quadros=quadros,
+                fontes=dict(predios="Google Open Buildings 2.5D Temporal v1, 30/06/2022 (CC BY 4.0), média por pixel de 1\""))
+
+
 def compara_bho(out, grid, path, min_km2=(10, 100, 1000), tol_px=3):
     """Rios calculados contra a BHO 6 da ANA, dentro da bacia: quanto de cada rede fica a até tol_px pixels da
     outra e quanto da rede da ANA tem área a montante parecida (até 10%, no maior rio a 300 m). O fluxo é guiado
@@ -230,7 +239,7 @@ def conferir(out, grid, a):
     return res
 
 
-ETAPAS = dict(relevo=relevo, cobertura=cobertura, solo=solo, drenagem=drenagem, conferir=conferir)
+ETAPAS = dict(relevo=relevo, cobertura=cobertura, solo=solo, drenagem=drenagem, predios=predios, conferir=conferir)
 
 
 def main():
