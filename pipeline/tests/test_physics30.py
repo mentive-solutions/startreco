@@ -151,3 +151,14 @@ def test_faixas_ilha_seca_agua_e_dia_sem_cheia():
     assert (f[5:15, 5:15] == p3.VERMELHO).all() and (f[30:41, 30:41] == 0).all()  # 100 pixels entram, 121 não
     assert (f[0:3, 50:53] == 0).all() and (f[agua] == 0).all() and (f[prev] == p3.VERMELHO).all()
     assert not p3.faixas(np.zeros_like(prev), agua, chao, np.zeros(prev.shape), (30.0, 30.0)).any()
+
+
+def test_faixas_usam_o_pixel_previsto_mais_perto():
+    """Confere a busca com a distância exata do scipy, com o pixel mais estreito que alto, como em Porto Alegre."""
+    from scipy import ndimage as ndi
+    rng = np.random.default_rng(1); prev = ndi.gaussian_filter(rng.normal(size=(150, 170)), 6) > 0.05; chao = 10 + 40 * ndi.gaussian_filter(rng.normal(size=prev.shape), 8)
+    passo = (30.92, 26.65); d, (i, j) = ndi.distance_transform_edt(~prev, sampling=np.round(passo, 2), return_indices=True); sobe = chao - chao[i, j] - 1.0; f = np.zeros(prev.shape, int)
+    for k, (longe, alto) in p3.FAIXAS.items():
+        f[(d <= longe) & (sobe <= alto)] = np.maximum(f[(d <= longe) & (sobe <= alto)], k)
+    f[prev] = p3.VERMELHO; meu = p3.faixas(prev, np.zeros_like(prev), chao, np.where(prev, 1.0, 0.0), passo); fora = meu != f
+    assert (f > 0).mean() > 0.6 and (f == p3.LARANJA).any() and fora.mean() < 0.01  # só mudam ilhas pequenas, empates e arredondamento de 1 cm

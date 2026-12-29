@@ -27,6 +27,7 @@ LAGO_PX = 33      # ~1 km: água permanente mais larga que isto é lago
 LAGO_MARGEM = 1.0  # m acima da cheia comum em que o lago passa a alagar tudo que fica abaixo do nível dele
 AMARELO, LARANJA, VERMELHO = 1, 2, 3  # faixas do mapa: chance baixa (fique de olho), chance alta, alagamento previsto
 FAIXAS = {AMARELO: (500.0, 5.0), LARANJA: (200.0, 1.5), VERMELHO: (60.0, 0.0)}  # até quantos metros da previsão e acima da água dela
+SEM_PERTO, SEM_CHAO_CM = 32767, 1 << 30
 ILHA_PX = 100     # ~8 ha: pedaço seco deste tamanho, todo cercado por alagamento, conta como alagado
 
 
@@ -265,6 +266,46 @@ def profundidade(B, R, nivel):
     return out
 
 
+@numba.njit(cache=True, parallel=True)
+def _pinta(prevista, chao, lamina, alto, largo, dist, sobe):
+    """Faixas pela distância e pela altura até o pixel previsto mais perto. Tudo inteiro, em cm: o web/src/motor/fisica.js faz a
+    mesma conta e tem de dar o mesmo resultado. No empate vale o da coluna mais próxima; depois, o da esquerda e o de cima."""
+    H, W = prevista.shape; out = np.zeros((H, W), np.uint8); raio = dist.max(); ry, rx = raio // alto, raio // largo
+    perto = np.full((H, W), SEM_PERTO, np.int16)  # linhas até o pixel previsto mais perto na mesma coluna
+    for j in numba.prange(W):
+        u = -1
+        for i in range(H):
+            if prevista[i, j]:
+                u = i
+            if u >= 0 and i - u <= ry:
+                perto[i, j] = u - i
+        u = -1
+        for i in range(H - 1, -1, -1):
+            if prevista[i, j]:
+                u = i
+            if u >= 0 and u - i <= ry and u - i < abs(perto[i, j]):
+                perto[i, j] = u - i
+    for i in numba.prange(H):
+        for j in range(W):
+            if chao[i, j] == SEM_CHAO_CM:
+                continue
+            melhor = raio * raio + 1; a = b = -1
+            for k in range(rx + 1):
+                if (k * largo) ** 2 >= melhor:
+                    break
+                for c in (j - k, j + k):
+                    if 0 <= c < W and perto[i, c] != SEM_PERTO:
+                        d = (perto[i, c] * alto) ** 2 + (k * largo) ** 2
+                        if d < melhor:
+                            melhor, a, b = d, i + perto[i, c], c
+            if a >= 0 and chao[a, b] != SEM_CHAO_CM:
+                h = chao[i, j] - chao[a, b] - lamina[a, b]  # acima da água do pixel previsto mais perto
+                for f in range(len(dist)):
+                    if melhor <= dist[f] ** 2 and h <= sobe[f]:
+                        out[i, j] = f + 1
+    return out
+
+
 def faixas(prevista, agua, chao, lamina, passo):
     """Faixas do mapa em volta da previsão: 0 nada, AMARELO, LARANJA ou VERMELHO.
 
@@ -272,13 +313,11 @@ def faixas(prevista, agua, chao, lamina, passo):
     passo: altura e largura do pixel em metros. O vermelho corrige o contorno: junta à previsão as ilhas secas pequenas e
     o chão colado nela que está na altura da água ou abaixo. O laranja e o amarelo são só alerta."""
     from scipy import ndimage as ndi
-    out = np.zeros(prevista.shape, np.uint8)
     if not prevista.any():
-        return out
-    dist, (i, j) = ndi.distance_transform_edt(~prevista, sampling=passo, return_indices=True)
-    sobe = np.where(np.isfinite(chao), chao - (chao + lamina)[i, j], np.inf)  # m acima da água do pixel previsto mais perto
-    for k in sorted(FAIXAS):
-        out[(dist <= FAIXAS[k][0]) & (sobe <= FAIXAS[k][1])] = k
+        return np.zeros(prevista.shape, np.uint8)
+    cm = lambda v: np.rint(np.asarray(v, np.float64) * 100).astype(np.int64); regra = cm([FAIXAS[k] for k in (AMARELO, LARANJA, VERMELHO)])
+    z = np.where(np.isfinite(chao), np.rint(np.nan_to_num(chao) * 100), SEM_CHAO_CM).astype(np.int32)
+    out = _pinta(prevista, z, np.rint(lamina * 100).astype(np.int32), *(int(x) for x in cm(passo)), regra[:, 0], regra[:, 1])
     seco, n = ndi.label(~(prevista | agua)); ilha = np.bincount(seco.ravel(), minlength=n + 1) <= ILHA_PX; ilha[0] = False
     ilha[np.concatenate((seco[0], seco[-1], seco[:, 0], seco[:, -1]))] = False  # na beira do quadro não dá para saber se é ilha
     out[ilha[seco]] = VERMELHO; out[agua] = 0; out[prevista] = VERMELHO
