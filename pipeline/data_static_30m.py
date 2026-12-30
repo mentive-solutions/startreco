@@ -1,7 +1,8 @@
-"""Gera as camadas estáticas de 30 m da Região Hidrográfica do Guaíba (as mesmas 18 da grade nacional).
+"""Gera as camadas estáticas de 30 m de uma região de startreco/regioes.py (as mesmas 18 da grade nacional).
 
 Cada etapa grava em --out e pode rodar num processo separado; relevo, cobertura e solo não dependem uma da
-outra, e a drenagem precisa das três:
+outra, e a drenagem precisa das três. --regiao escolhe a bacia (sem ela, a do Guaíba):
+    python pipeline/data_static_30m.py fontes      limite da bacia e rios da ANA (só nas regiões com código da ANA)
     python pipeline/data_static_30m.py relevo      dem, slope, bacia
     python pipeline/data_static_30m.py cobertura   lc_* (7 classes)
     python pipeline/data_static_30m.py solo        soil_clay, soil_sand, soil_hsg
@@ -9,27 +10,24 @@ outra, e a drenagem precisa das três:
     python pipeline/data_static_30m.py predios     altura média das construções (usa bacia e cobertura)
     python pipeline/data_static_30m.py conferir    buracos, área da bacia, rios da ANA e figuras
 
-Saída: GeoTIFF em blocos de 512 px na grade GRID_GUAIBA (EPSG:4326, 1") e um meta_<etapa>.json com fontes,
+Saída: GeoTIFF em blocos de 512 px na grade da região (EPSG:4326, 1") e um meta_<etapa>.json com fontes,
 estatísticas, tempo e pico de memória. Uso com recorte de teste: --bbox W S E N --out out/teste30
 Fontes: ANADEM v1.0 (UFRGS/ANA, CC BY 4.0; reserva: Copernicus GLO-30), ESA WorldCover 2021, SoilGrids 2.0
-(250 m), limite da bacia da SEMA-RS (base da UFRGS no Zenodo) e rios da BHO 6 da ANA. Os dois GeoPackages
-(UFRGS e BHO) são baixados à mão para out/fontes30/; os endereços estão em UFRGS e BHO, abaixo.
+(250 m), limite da bacia e rios da ANA. No Guaíba, o limite é o da SEMA-RS (base da UFRGS no Zenodo) e os rios são os da
+BHO 6: os dois GeoPackages são baixados à mão para out/fontes30/; os endereços estão em startreco/regioes.py.
 """
 import argparse, datetime as dt, json, logging, os, sys, threading, time
 sys.path.insert(0, os.path.dirname(__file__))
 import numpy as np
 import rasterio
-from startreco import hydro30, io, sources30
-from startreco.grid import BLOCO, GRID_GUAIBA, Grid
+from startreco import hydro30, io, regioes, sources30
+from startreco.grid import BLOCO, Grid
 from data_static import hydrologic_group
 from dataset import CHANNELS
 
 log = logging.getLogger("data_static_30m")
-UFRGS = "out/fontes30/ufrgs/cheias_rhguaiba_2024_db_v14.gpkg"  # https://zenodo.org/records/14617475
-BHO = "out/fontes30/ana/geoft_bho_trecho_drenagem_bh_rs.gpkg"  # metadados.snirh.gov.br, registro fad3c6a7
-EXUTORIO = (-51.11, -30.39)  # canal em frente à ponta de Itapuã, onde o lago Guaíba encontra a Lagoa dos Patos
+UFRGS = regioes.GUAIBA.limite[0]
 GUIA_M = 3.0  # rebaixo nos rios da ANA e na água do WorldCover, só para a direção do fluxo
-FIGURAS = {"porto_alegre": (-51.35, -30.15, -51.00, -29.85), "lajeado": (-52.10, -29.60, -51.80, -29.35)}
 
 
 class Medidor:
@@ -69,27 +67,37 @@ def save(out, name, a, grid):
     return st
 
 
-def bacia(grid, path):
-    """Limite da RH Guaíba (SEMA-RS) rasterizado na grade."""
+def fontes(out, grid, a):
+    """Limite da bacia e rios, da ANA, para qualquer lugar do Brasil."""
+    if not a.reg.otto:
+        return dict(arquivos=[a.bacia, a.bho], fontes={})
+    os.makedirs(os.path.dirname(a.bacia), exist_ok=True)
+    b = sources30.bacia_ana(*a.reg.otto); b.to_file(a.bacia, driver="GPKG"); r = sources30.rios_ana(grid.bounds); r.to_file(a.bho, driver="GPKG")
+    return dict(arquivos=[a.bacia, a.bho], codigo=a.reg.otto[0], area_ana_km2=round(float(b.wts_gm_area.iloc[0])), trechos_de_rio=len(r),
+                fontes=dict(bacia="ANA, BHO 6, bacias de Otto Pfafstetter", rios="ANA, BHO 2017 5K (rios com 5 km² ou mais de bacia)"))
+
+
+def bacia(grid, path, camada=None):
+    """Limite da bacia rasterizado na grade."""
     import pyogrio
     from rasterio.features import rasterize
-    g = pyogrio.read_dataframe(path, layer="rhguaiba_bacia").to_crs("EPSG:4326")
+    g = pyogrio.read_dataframe(path, **(dict(layer=camada) if camada else {})).to_crs("EPSG:4326")
     return rasterize([(x, 1) for x in g.geometry], out_shape=(grid.height, grid.width), transform=grid.transform,
                      fill=0, dtype="uint8")
 
 
 def relevo(out, grid, a):
-    dem = sources30.anadem(grid)
+    dem = sources30.anadem(grid, a.reg.anadem)
     falta = float(np.isnan(dem).mean())
     log.info("ANADEM sem dado em %.4f%% da grade", 100 * falta)
     if falta:
         m = np.isnan(dem)
         dem[m] = sources30.glo30(grid, onde=m)[m]
     layers = dict(dem=save(out, "dem", dem, grid), slope=save(out, "slope", hydro30.slope_deg(dem, grid), grid),
-                  bacia=save(out, "bacia", bacia(grid, a.bacia), grid))
+                  bacia=save(out, "bacia", bacia(grid, a.bacia, a.reg.limite and a.reg.limite[1]), grid))
     return dict(layers=layers, anadem_sem_dado=falta, fontes=dict(
         dem='ANADEM v1.0 (UFRGS/ANA, CC BY 4.0, doi 10.5069/G9736P4G), bilinear para 1"; onde falta, Copernicus GLO-30',
-        bacia="rhguaiba_bacia (SEMA-RS), base da UFRGS no Zenodo, 10.5281/zenodo.14617475, CC BY 4.0"))
+        bacia="ANA, BHO 6, bacia de código " + a.reg.otto[0] if a.reg.otto else "rhguaiba_bacia (SEMA-RS), base da UFRGS no Zenodo, 10.5281/zenodo.14617475, CC BY 4.0"))
 
 
 def cobertura(out, grid, a):
@@ -111,7 +119,7 @@ def solo(out, grid, a):
 
 
 def rios_ana(grid, path, min_km2):
-    """Área a montante (km²) nos pixels dos rios da BHO 6 com pelo menos min_km2; 0 fora deles."""
+    """Área a montante (km²) nos pixels dos rios da ANA com pelo menos min_km2; 0 fora deles."""
     import pyogrio
     from rasterio.features import rasterize
     g = pyogrio.read_dataframe(path, columns=["nuareamont"], bbox=grid.bounds, where=f"nuareamont >= {min_km2}")
@@ -138,7 +146,7 @@ def drenagem(out, grid, a):
     layers["stream"] = save(out, "stream", stream.astype(np.uint8), grid)
     layers["hand"] = save(out, "hand", hydro30.hand(flw, d8, dem, stream, grid), grid)
     log.info("HAND em %.0fs", time.time() - t)
-    r, c = hydro30.outlet(acc, grid, *EXUTORIO, raio_km=2) if not a.bbox else np.unravel_index(int(np.argmax(acc)), acc.shape)
+    r, c = hydro30.outlet(acc, grid, *a.reg.foz, raio_km=a.reg.raio_foz_km) if not a.bbox else np.unravel_index(int(np.argmax(acc)), acc.shape)
     layers["bacia_d8"] = save(out, "bacia_d8", hydro30.upstream_mask(flw, int(r), int(c), dem.shape).astype(np.uint8), grid)
     lon, lat = grid.lonlat()
     ex = dict(lon=float(lon[c]), lat=float(lat[r]), area_km2=float(acc[r, c]))
@@ -149,7 +157,7 @@ def drenagem(out, grid, a):
         layers[nome] = save(out, nome, u, grid)
         log.info("%s em %.0fs", nome, time.time() - t)
     return dict(layers=layers, exutorio=ex, stream_km2=hydro30.STREAM_KM2, guia_m=GUIA_M, fontes=dict(
-        hydro="D8 pelo fundo do vale (carving, Soille et al. 2003), guiado pelos rios da BHO 6 da ANA e pela água do "
+        hydro="D8 pelo fundo do vale (carving, Soille et al. 2003), guiado pelos rios da ANA e pela água do "
               "WorldCover; acúmulo com pyflwdir; HAND no relevo original contra o perfil do rio ajustado"))
 
 
@@ -162,7 +170,7 @@ def predios(out, grid, a):
 
 
 def compara_bho(out, grid, path, min_km2=(10, 100, 1000), tol_px=3):
-    """Rios calculados contra a BHO 6 da ANA, dentro da bacia: quanto de cada rede fica a até tol_px pixels da
+    """Rios calculados contra os da ANA, dentro da bacia: quanto de cada rede fica a até tol_px pixels da
     outra e quanto da rede da ANA tem área a montante parecida (até 10%, no maior rio a 300 m). O fluxo é guiado
     por esses mesmos rios, então isto mede se a guia funcionou; a conferência independente é a água do WorldCover."""
     from scipy import ndimage as ndi
@@ -232,29 +240,28 @@ def conferir(out, grid, a):
     if os.path.exists(a.bho):
         res["rios_ana"] = compara_bho(out, grid, a.bho)
     w, s, e, n = grid.bounds
-    for nome, box in FIGURAS.items():
+    for nome, box in a.reg.figuras.items():
         if not (w <= box[0] and s <= box[1] and box[2] <= e and box[3] <= n):
             continue  # recorte de teste que não contém a cidade
         figura(out, grid, nome, box, a.bho)
     return res
 
 
-ETAPAS = dict(relevo=relevo, cobertura=cobertura, solo=solo, drenagem=drenagem, predios=predios, conferir=conferir)
+ETAPAS = dict(fontes=fontes, relevo=relevo, cobertura=cobertura, solo=solo, drenagem=drenagem, predios=predios, conferir=conferir)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("etapa", choices=list(ETAPAS))
-    ap.add_argument("--out", default="out/static30")
-    ap.add_argument("--bacia", default=UFRGS, help="GeoPackage da UFRGS com a camada rhguaiba_bacia")
-    ap.add_argument("--bho", default=BHO, help="GeoPackage dos trechos de rio da BHO 6 da ANA")
+    ap.add_argument("--bacia", help="arquivo com o limite da bacia, no lugar do da região")
+    ap.add_argument("--bho", help="arquivo com os trechos de rio da ANA, no lugar do da região")
     ap.add_argument("--bbox", nargs=4, type=float, help="recorte para teste: W S E N")
-    a = ap.parse_args()
+    a = regioes.argumentos(ap, out="static30"); a.bacia = a.bacia or (a.reg.limite[0] if a.reg.limite else a.reg.pasta("fontes") + "/bacia.gpkg"); a.bho = a.bho or a.reg.rios or a.reg.pasta("fontes") + "/rios.gpkg"
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    grid = GRID_GUAIBA
+    grid = a.reg.grid
     if a.bbox:
         w, s, e, n = a.bbox
-        grid = Grid(west=w, north=n, res=GRID_GUAIBA.res, width=round((e - w) * 3600), height=round((n - s) * 3600))
+        grid = Grid(west=w, north=n, res=grid.res, width=round((e - w) * 3600), height=round((n - s) * 3600))
     os.makedirs(a.out, exist_ok=True)
     with Medidor() as m:
         meta = ETAPAS[a.etapa](a.out, grid, a)
