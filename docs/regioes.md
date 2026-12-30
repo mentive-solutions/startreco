@@ -43,6 +43,8 @@ Testado num PC com 32 GB de memória. Uma bacia como a do Guaíba ocupa uns 5 GB
 - **Ajuste encostado no limite de uma faixa** é sinal de erro nos dados, não de um rio diferente.
 - **Rio encaixado ou de planície?** Comparar a subida da água na régua com a do mapa. Em rio encaixado, usar `calha`.
 - **A U-Net foi treinada no Guaíba.** Se ela dá valores baixos dentro de uma área que se sabe que alaga, usar `unet=False`.
+- **Córregos dentro da cidade.** Só é rio quem recebe água de 10 km² ou mais. Com `corregos=0.5`, os menores entram numa camada à parte, no máximo em
+  laranja, e os pacotes crescem uns 60%.
 - **Uma cheia conhecida contra um mapa de outra origem**: estudo, área de risco do Serviço Geológico ou fotos da Defesa Civil.
 - **Obras contra cheias** (túnel, dique, barragem de contenção) não estão no relevo. Listar e avisar no site.
 
@@ -60,10 +62,22 @@ com nascentes em Palmas. O Marrecas tem 854 km², e o Santana, 1.752. As medidas
 | Chuva da NASA baixa | 12 a 17% abaixo do Open-Meteo, que é a chuva da previsão | `chuva_vezes=1.15` no ajuste |
 | Posto de Marmeleiro (65948000) | 86% da chuva viraria rio, contra 59 a 66% nos outros | fora do ajuste e da previsão |
 | U-Net | Mediana perto de 1% dentro da área que alaga em Beltrão: apagaria 90% dela | `unet=False`: o mapa é só o da física |
+| Córregos | Dois dos oito setores de risco de Beltrão ficam em córregos de 0,7 e 1,7 km², fora do mapa dos rios | `corregos=0.5`: camada à parte (abaixo) |
 | Sem lago | O Guaíba tem o nível do lago; aqui não há | lago opcional em todas as etapas |
 
 A calha não foi aplicada ao Guaíba. As réguas de lá também sobem mais do que o mapa supõe (em Rio Pardo, 4,1 m acima da cheia comum, contra 3,1 m com
 calha), então vale testar. Muda o mapa que está no ar e pede nova calibração.
+
+### A camada dos córregos
+
+- **Separada da dos rios**, com barreira, trechos e água só dela. O mapa dos rios sai idêntico com ou sem ela.
+- **A água é a da bacia do próprio córrego**, pelo mesmo balanço diário. Ela não entra de novo no rio, que já a conta.
+- **Vale o pico, não a média do dia**: a fórmula de Fuller (1914) dá 3,7 vezes a média num córrego de 1 km² e 2,3 num de 10. A cheia comum recebe o mesmo
+  fator.
+- **A cor para no laranja** (`physics30.TETO_CORREGO`). Um córrego enche em uma ou duas horas, com chuva local. A conta é por dia, e os pontos de chuva
+  ficam a uns 50 km um do outro: o mapa diz bem onde pode alagar, e mal quando.
+- **Quantas vezes aparece**: com a chuva de 1996 a 2025, cada córrego passa da calha em 0,5 dia por ano, em média. A água deles subiu no máximo 3,8 m, e
+  por isso a camada vai até 5 m.
 
 ### Limites
 
@@ -71,8 +85,8 @@ calha), então vale testar. Muda o mapa que está no ar e pede nova calibração
   sem ele, e por isso tende a marcar mais alagamento no centro do que deve haver. É o lado seguro, mas a página da cidade tem de avisar.
 - A conta é por dia. Chuva forte de poucas horas no Marrecas pode passar mais alta do que o previsto.
 - Os picos saem mais baixos do que os medidos até a régua reagir (`docs/validacao.md`).
-- Córregos pequenos dentro da cidade e o alagamento por drenagem não aparecem. Dos oito setores de risco de Beltrão, um (Travessa Lauro B. Baggio, São
-  Miguel) fica todo de fora.
+- O alagamento de rua por drenagem não aparece, nem o de córregos com menos de 0,5 km² de bacia.
+- A chuva forte e local que enche um córrego pode não aparecer na previsão. Sem laranja não quer dizer sem risco.
 - Não há mancha de satélite de uma cheia em Beltrão: ela sobe e desce em um dia, e o Sentinel-2 passa a cada cinco, em geral com nuvem depois de chuva forte.
 
 ### Fontes próprias da região

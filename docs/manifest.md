@@ -81,6 +81,9 @@ O formato é o mesmo em todas as regiões (`docs/regioes.md`). Hoje o site publi
 | 65.536 bytes | trecho, pelo número local |
 | 65.536 bytes | suscetibilidade de 0 a 250; 254 é rio ou lago permanente; 255 é fora da bacia |
 
+Na região com córregos, a versão do formato é 2 e vêm mais duas partes no fim: 2 × 65.536 bytes com a barreira e 65.536 bytes com o trecho da camada
+deles. A água dos córregos dá no máximo laranja, e em cada pixel vale a faixa mais forte entre a dos rios e a deles.
+
 Barreira e chão guardam a diferença para o pixel da esquerda (na primeira coluna, o de cima), em zigue-zague (`(d << 1) ^ (d >> 31)`), com
 os bytes baixos de todos os pixels primeiro e os altos depois.
 
@@ -97,6 +100,7 @@ os bytes baixos de todos os pixels primeiro e os altos depois.
 ```
 
 - `dias`: 10 datas no horário de Brasília, a primeira é hoje (o exemplo mostra duas).
+- `corregos_acima_da_cheia_comum`: só na região com córregos. Os trechos deles vêm depois dos rios no `niveis30.bin`.
 - `nivel_do_guaiba_m`: só na região que tem o lago. O site não usa.
 - `niveis30.bin`: uint16, `dias` × `trechos`, dia a dia: altura da água em cm acima do rio. Zero é sem alagamento.
 - `reguas`: só as que mandaram medida nos últimos 20 dias. A lista pode vir vazia; a previsão sai mesmo assim.

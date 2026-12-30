@@ -352,18 +352,25 @@ O nosso mapa marca cerca de 65% da área alagada do estudo (IoU perto de 0,40). 
 Esta é a conferência independente: 8 setores de risco de inundação de Francisco Beltrão, mapeados em campo em 2013, com 1,42 km² e 1.067 moradias. Mapa
 com a vazão de outubro de 2022 (2,5 vezes a cheia comum), por `validate_30m.py risco`.
 
-| Faixa | Área de risco coberta |
-| --- | --- |
-| Vermelho | 65% |
-| Com o laranja | 76% |
-| Com o amarelo | 89% |
+| Faixa | Só os rios | Com os córregos a partir de 0,5 km² |
+| --- | --- | --- |
+| Vermelho | 65% | 65% |
+| Com o laranja | 76% | 82% |
+| Com o amarelo | 89% | 92% |
 
-Dois setores vão mal. A Travessa Lauro B. Baggio (São Miguel), num córrego pequeno, fica toda de fora. Na Avenida Guaratinguetá o vermelho cobre 23%, e as
-três faixas juntas, 76%.
+A melhora vem dos dois setores que ficam em córregos, e nenhum outro piora. Os números abaixo são do vermelho com o laranja:
+
+| Setor | Bacia do córrego | Só os rios | Com os córregos |
+| --- | --- | --- | --- |
+| Travessa Lauro B. Baggio, São Miguel | 0,7 km² | 0% | 57% |
+| Avenida Guaratinguetá | 1,7 km² | 40% | 78% |
+
+O preço é mais cidade pintada: na janela de Beltrão, o laranja e o vermelho juntos vão de 13,5% para 18,8% da área construída. São só dois setores em córregos
+pequenos, então o ganho é uma indicação, e não uma medida firme. A data em que um córrego alaga não foi conferida: não há medida de vazão neles.
 
 ### Os pacotes
 
-Quadros montados com os ladrilhos contra a conta direta na grade: 99,98% dos pixels iguais.
+Quadros montados com os ladrilhos contra a conta direta na grade, já com os córregos: 99,98% dos pixels iguais; o pior, em Francisco Beltrão, 99,89%.
 
 ## Fontes
 
