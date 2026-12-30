@@ -12,6 +12,8 @@ com estas diferenças:
 5. Um lago é um trecho só, com um nível só, que vem da régua: na água plana o fluxo D8 vira vários rios paralelos.
 6. Remanso: a água de um trecho não fica abaixo da superfície do trecho seguinte. É o que enche a foz dos afluentes
    quando o rio principal ou o lago sobe.
+7. Calha (opcional, por região): num rio encaixado, a cheia comum já corre metros acima do nível que o relevo mostra. A várzea
+   então começa a encher dessa altura, e não do rio.
 """
 import numba
 import numpy as np
@@ -24,6 +26,7 @@ MAX_KM = 5.0      # comprimento máximo de um trecho
 SEM_B = np.uint16(65535)  # a água não chega nem com HMAX
 SUAVE = 4         # passadas da média de três trechos na curva cota × volume (desvio de uns 5 km)
 LAGO_PX = 33      # ~1 km: água permanente mais larga que isto é lago
+CALHA_RAMPA = 0.1  # a água chega ao alto da calha entre a cheia comum e uma vazão 10% maior: sem isto o mapa piscaria na cheia comum
 LAGO_MARGEM = 1.0  # m acima da cheia comum em que o lago passa a alagar tudo que fica abaixo do nível dele
 AMARELO, LARANJA, VERMELHO = 1, 2, 3  # faixas do mapa: chance baixa (fique de olho), chance alta, alagamento previsto
 FAIXAS = {AMARELO: (500.0, 5.0), LARANJA: (200.0, 1.5), VERMELHO: (60.0, 0.0)}  # até quantos metros da previsão e acima da água dela
@@ -241,11 +244,25 @@ def remanso(nivel, cota, prox):
     return h
 
 
+def altura_da_calha(calha, q_comum):
+    """Quanto (m) a cheia comum corre acima do rio do relevo. calha: (a, b, teto), em a x q_comum^b, até o teto."""
+    a, b, teto = (float(x) for x in calha)
+    return np.minimum(a * np.maximum(q_comum, 0) ** b, teto)
+
+
+def volume_ate(curva, h):
+    """Volume (m³) que cada trecho guarda com a água na altura h (m): o contrário de nivel_do_volume."""
+    x = np.clip(np.asarray(h, np.float64) / PASSO_M, 0, curva.shape[1] - 1); k = np.minimum(x.astype(int), curva.shape[1] - 2); i = np.arange(len(curva))
+    return curva[i, k] + (curva[i, k + 1] - curva[i, k]) * (x - k)
+
+
 def niveis(t, q, q_comum, fator, com_remanso=True):
     """Altura da água por trecho. t: tabela do physics_30m.py; q e q_comum: vazão do dia e da cheia comum (m³/s;
     nos lagos, o nível em m), do vazao30.vazao; fator: quanto a água da várzea anda mais devagar que 1 m/s num rio que cai 1 m por km (calibrado no validate_30m.py)."""
     q, q_comum = np.nan_to_num(np.asarray(q, np.float64)), np.nan_to_num(np.asarray(q_comum, np.float64))
     V = 1000.0 * fator * np.maximum(q - q_comum, 0) / vazao30.velocidade_na_varzea(t)
+    if "calha" in t:
+        V = np.where(V > 0, V + volume_ate(t["curva"], altura_da_calha(t["calha"], q_comum) * np.clip((q / np.maximum(q_comum, 1e-9) - 1) / CALHA_RAMPA, 0, 1)), 0.0)
     h = nivel_do_volume(t["curva"], V)
     lago = t.get("lago_km2")
     if lago is not None and (lago > 0).any():

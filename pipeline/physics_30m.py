@@ -2,7 +2,7 @@
 
 Tudo é calculado na bacia inteira, para a água poder cruzar o limite dos blocos.
 O chão é o ANADEM menos os prédios: ele só desconta a vegetação, e numa cidade densa mede quase no telhado.
-Uso: python pipeline/physics_30m.py --static out/static30 --out out/fisica30
+Uso: python pipeline/physics_30m.py [--regiao chopim]
 Saída: barreira.tif (uint16, cm acima do rio; 65535 = a água não chega), trecho.tif (int32), trechos.npz (por trecho:
 seguinte, comprimento, área a montante, curva-número média a montante, cota do leito, centro da bacia local, água
 permanente se for lago, curva cota × volume por km) e meta.json.
@@ -12,8 +12,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import numpy as np
 from data_static_30m import Medidor, save
 from forecast import CN, curve_number
-from startreco import hydro30, io, physics30
-from startreco.grid import GRID_GUAIBA
+from startreco import hydro30, io, physics30, regioes
 
 log = logging.getLogger("physics_30m")
 PREDIO = 0.6        # parte da altura do prédio que aparece no ANADEM (docs/validacao.md)
@@ -94,20 +93,17 @@ def _passo_km(flw, grid):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--static", default="out/static30")
-    ap.add_argument("--labels", default="out/labels30", help="de onde vem a água permanente (agua_guaiba.tif)")
-    ap.add_argument("--out", default="out/fisica30")
     ap.add_argument("--com-predios", action="store_true", help="usa o relevo como ele vem, sem tirar os prédios")
-    a = ap.parse_args()
+    a = regioes.argumentos(ap, static="static30", labels="labels30", out="fisica30")  # labels: a água permanente (agua_<região>.tif)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    os.makedirs(a.out, exist_ok=True); g = GRID_GUAIBA
+    os.makedirs(a.out, exist_ok=True); g = a.reg.grid
     rd = lambda n: io.load(f"{a.static}/{n}.tif")
     with Medidor() as med:
-        agua = io.load(f"{a.labels}/agua_guaiba.tif") == 1
+        agua = io.load(f"{a.labels}/agua_{a.reg.nome}.tif") == 1 if a.reg.lago else None  # sem lago com régua, represa é rio
         dem = rd("dem") if a.com_predios else chao(rd("dem"), rd("predios"))
         B, R, t = calcula(dem, rd("fdir"), rd("stream") > 0, g, curva_numero(a.static), agua, rd("bacia") > 0)
         save(a.out, "barreira", B, g); save(a.out, "trecho", R, g)
-        np.savez_compressed(f"{a.out}/trechos.npz", **t)
+        np.savez_compressed(f"{a.out}/trechos.npz", **t, **({"calha": np.array(a.reg.calha)} if a.reg.calha else {}))
     meta = dict(generated_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **med.info(),
                 trechos=len(t["prox"]) - 1, max_km=physics30.MAX_KM, hmax_m=physics30.HMAX, passo_m=physics30.PASSO_M, suave=physics30.SUAVE,
                 predio=None if a.com_predios else PREDIO, rios_km2=hydro30.STREAM_KM2, comprimento_km=round(float(t["km"].sum())),
