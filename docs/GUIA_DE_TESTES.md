@@ -7,8 +7,8 @@ O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com 
 
 ## Antes de começar
 
-- A previsão é refeita todo dia. O horário marcado é 05h40 (Brasília), mas o GitHub tem atrasado as rotinas, e ela pode sair só à tarde. No
-  resultado aparece "Previsão feita em …". De manhã, é normal a página avisar que a previsão é de ontem; de anteontem ou antes, é falha: anote.
+- A previsão é refeita a cada 3 horas, mas o GitHub atrasa as rotinas e pode pular alguma. No resultado aparece "Previsão feita em …". Se a página
+  avisar no meio da manhã que a previsão ainda é de ontem, anote.
 - O aviso de protótipo com previsão provisória, no rodapé, é esperado.
 - Teste no celular e no computador. Um celular simples ajuda mais: o cálculo é feito no aparelho, e isso ainda não foi medido num deles.
 

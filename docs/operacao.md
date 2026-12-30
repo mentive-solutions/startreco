@@ -5,7 +5,7 @@ publica em `forecast/latest/`. Formato em `docs/manifest.md`.
 
 ## Previsão a 30 m (RH Guaíba)
 
-Workflow `previsao30` (cron 08h40 UTC = 05h40 de Brasília, ou manual) → Release `previsao30-latest` → workflow `pages` publica em
+Workflow `previsao30` (a cada 3 horas, aos 17 minutos: 00h17, 03h17, 06h17… de Brasília; ou manual) → Release `previsao30-latest` → workflow `pages` publica em
 `previsao30/`. Não depende do `forecast`: se um falhar, o outro sai.
 
 Os pacotes de área e o arquivo do motor ficam na Release `areas30-v1`. Só mudam quando o relevo, os trechos ou a calibração mudarem:
@@ -75,14 +75,18 @@ chuvosa. Ainda é muito para um alerta: a previsão segue provisória até a val
 ## Atraso dos horários marcados (visto em 30/12/2026)
 
 O GitHub não garante a hora do `cron`. O `forecast`, marcado para as 09h00 UTC, começou às 15h37, 15h59, 19h56 e 17h03 UTC de 26 a 29/12: de 6,6 a
-10,9 horas de atraso. O `previsao30` tende a atrasar igual. Enquanto a previsão do dia não sai, a página mostra a de ontem, com aviso. Quem
-precisar dela mais cedo roda à mão: Actions → `previsao30` → Run workflow.
+10,9 horas de atraso. Por isso o `previsao30` está marcado a cada 3 horas (decisão do Bryam em 30/12), fora da hora cheia, que é a mais disputada. Também
+assim o mapa acompanha a chuva prevista, que muda em poucas horas. Cada rodada leva pouco mais de 1 minuto e publica o site de novo. Falta ver, nos
+primeiros dias, quantas das 8 de fato saem. Enquanto a primeira do dia não sai, a página mostra a de ontem, com aviso.
+
+Em repositório público, o GitHub desliga os horários marcados depois de 60 dias sem atividade. Se o projeto ficar parado, a previsão para: em
+Actions, abrir o workflow e clicar em Enable workflow.
 
 ## Checklist diário
 
 1. Actions → `forecast`: o run do dia passou (marcado para as 06h, costuma sair à tarde)? Se falhou com "Open-Meteo falhou 6 vezes", rodar de novo à mão.
 2. `forecast-latest/manifest.json`: `generated_at` de hoje, 16 dias, `provisional` e `provisional_reason`.
 3. `nacional.html`: a linha do tempo começa hoje e o aviso de camada provisória aparece enquanto `provisional` for true.
-4. Actions → `previsao30`: o run do dia passou (marcado para as 05h40), sem aviso no resumo por cidade?
+4. Actions → `previsao30`: os runs do dia passaram, sem aviso no resumo por cidade?
 5. Página inicial: a frase com o número de cidades com alagamento previsto aparece, sem aviso de previsão atrasada. Abra a cidade mais atingida e
    confira se os km² do pior dia são os da lista.

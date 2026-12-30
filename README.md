@@ -7,7 +7,7 @@ Site: https://mentive-solutions.github.io/startreco/
 
 ## Previsão por cidade, a 30 m (página inicial)
 
-1. **Todo dia** (`pipeline/previsao_30m.py`, workflow `previsao30`): a chuva do Open-Meteo vira água nos 15 mil trechos de rio da bacia, dia a dia, com o
+1. **A cada 3 horas** (`pipeline/previsao_30m.py`, workflow `previsao30`): a chuva do Open-Meteo vira água nos 15 mil trechos de rio da bacia, dia a dia, com o
    solo, a evaporação e a água que vem de cima. As medidas da ANA corrigem a conta. Sai o nível da água de cada trecho nos próximos 10 dias.
 2. **Uma vez só, no PC** (`pipeline/export_areas.py`): relevo sem os prédios, drenagem e a suscetibilidade da U-Net, em pacotes pequenos por área.
 3. **No navegador** (`web/src/motor/`): ao tocar em Prever, o aparelho junta os dois e desenha a cidade inteira. Não há servidor.

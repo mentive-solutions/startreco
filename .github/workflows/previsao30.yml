@@ -1,9 +1,9 @@
 name: previsao30
-# Previsão diária a 30 m na RH Guaíba: chuva do Open-Meteo + réguas da ANA -> nível da água por trecho de rio nos próximos 10 dias
+# Previsão a 30 m na RH Guaíba, a cada 3 horas: chuva do Open-Meteo + réguas da ANA -> nível da água por trecho de rio nos próximos 10 dias
 # e o resumo por cidade -> Release previsao30-latest (o pages publica). Não depende do workflow forecast, que faz a previsão nacional.
 on:
   schedule:
-    - cron: "40 8 * * *"   # 05h40 de Brasília
+    - cron: "17 */3 * * *"   # 00h17, 03h17, 06h17… de Brasília. O GitHub atrasa os horários marcados por horas: com 8 por dia, o atraso pesa menos
   workflow_dispatch:
 permissions:
   contents: write
@@ -53,5 +53,5 @@ jobs:
         if: steps.motor.outputs.tem == 'sim'
         run: |
           tar -czf previsao30.tar.gz -C out/previsao30 $(ls out/previsao30)
-          gh release view previsao30-latest >/dev/null 2>&1 || gh release create previsao30-latest --latest=false -t previsao30-latest -n "Última previsão diária a 30 m do StarTreco na RH Guaíba (protótipo, provisória). Publicada no site pelo workflow pages. Formato em docs/manifest.md. Fontes: Open-Meteo (CC BY 4.0) e ANA."
+          gh release view previsao30-latest >/dev/null 2>&1 || gh release create previsao30-latest --latest=false -t previsao30-latest -n "Última previsão a 30 m do StarTreco na RH Guaíba (protótipo, provisória). Publicada no site pelo workflow pages. Formato em docs/manifest.md. Fontes: Open-Meteo (CC BY 4.0) e ANA."
           gh release upload previsao30-latest previsao30.tar.gz --clobber
