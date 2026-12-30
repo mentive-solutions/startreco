@@ -32,10 +32,24 @@ def test_pior_dia_segue_a_regra_do_site():
     assert C.pior_dia(t([9, 0, 0, 2], [9, 0, 0, 2])) == 0 and C.pior_dia(t([9, 0, 0, 0], [9, 1, 0, 0])) == 1
 
 
+def test_quadros_cobrem_a_cidade_inteira(cena):
+    s = cena; g = s["ar"]["grade"]; r, c = s["r0"], s["c0"]; q = lambda linhas, colunas: C.quadros_da_cidade(g, (r, c), ret(s, linhas, colunas))
+    assert q((5, 500), (5, 500)) == [(r, c)] and q((-5, 500), (5, 520)) == [(r - 512, c), (r - 512, c + 512), (r, c), (r, c + 512)]  # a sobra que não está na lista do areas.json também conta
+    a, b = ret(s, (5, 500), (5, 500)), ret(s, (5, 500), (1100, 1200)); assert C.quadros_da_cidade(g, (r, c), dict(type="MultiPolygon", coordinates=[a["coordinates"], b["coordinates"]])) == [(r, c), (r, c + 512), (r, c + 1024)]
+
+
 def test_soma_so_o_que_e_do_municipio(cena):
     s = cena; conta = lambda m: np.array([np.bincount(x.ravel(), minlength=4) for x in m]) * s["px"]
     t = C.quadro(s["ar"], s["abre"], s["r0"], s["c0"], s["niv"], ret(s, (0, 512), (0, 512))); assert np.allclose(t[:, 1:], conta(s["mapa"])[:, 1:]) and t[:, 3].max() > 20
     t = C.quadro(s["ar"], s["abre"], s["r0"], s["c0"], s["niv"], ret(s, (100, 400), (50, 300))); assert np.allclose(t[:, 1:], conta(s["mapa"][:, 100:400, 50:300])[:, 1:])
+
+
+def test_fora_da_bacia_nao_conta(cena):
+    s = cena
+
+    def abre(i, j):
+        t = s["abre"](i, j); return t and dict(t, susc=np.where(np.arange(A.LADO) + j * A.LADO < s["c0"] + 200, A.FORA, t["susc"]).astype(np.uint8))
+    tudo = ret(s, (0, 512), (0, 512)); t = C.quadro(s["ar"], abre, s["r0"], s["c0"], s["niv"], tudo); assert t[:, 3].max() > 1 and t.sum(1).max() <= 512 * 312 * s["px"] + 1e-6
 
 
 def test_dia_sem_agua_nao_e_calculado(cena, monkeypatch):
@@ -46,19 +60,19 @@ def test_dia_sem_agua_nao_e_calculado(cena, monkeypatch):
 
 
 def previsao(tmp_path, s):
-    """Pasta com a mesma previsão e três cidades: Campo Bom, uma com dois blocos e uma no alto do morro, sem água."""
-    ar = json.loads(json.dumps(s["ar"])); r0, c0 = s["r0"], s["c0"]; ar["municipios"].update({"1": dict(nome="Dois blocos", quadros=[[r0, c0 - 512], [r0, c0]]), "2": dict(nome="Seca", quadros=[[r0, c0]])})
+    """Pasta com a mesma previsão e três cidades: Campo Bom, uma que começa no quadro ao lado e uma no alto do morro, sem água."""
+    ar = json.loads(json.dumps(s["ar"])); r0, c0 = s["r0"], s["c0"]; ar["municipios"].update({"1": dict(nome="Grande", quadros=[[r0, c0 - 512]]), "2": dict(nome="Seca", quadros=[[r0, c0]])})
     p = tmp_path / "areas30"; shutil.copytree(f"{FIX}/areas30/l", p / "l"); (p / "areas.json").write_text(json.dumps(ar), encoding="utf-8"); shutil.copytree(f"{FIX}/previsao30", tmp_path / "previsao30")
     y, x = np.unravel_index(np.lib.stride_tricks.sliding_window_view(s["mapa"].max(0)[:, :], (40, 40))[::20, ::20].max((2, 3)).argmin(), (24, 24))
-    seco = ret(s, (y * 20, y * 20 + 40), (x * 20, x * 20 + 40)); return str(p), str(tmp_path / "previsao30"), {CAMPO_BOM: ret(s, (0, 512), (0, 512)), "1": ret(s, (0, 512), (0, 512)), "2": seco}
+    seco = ret(s, (y * 20, y * 20 + 40), (x * 20, x * 20 + 40)); return str(p), str(tmp_path / "previsao30"), {CAMPO_BOM: ret(s, (0, 512), (0, 512)), "1": ret(s, (0, 512), (-300, 512)), "2": seco}
 
 
 def test_resumo_das_cidades(tmp_path, cena):
     a = previsao(tmp_path, cena); r = C.resume(*a); m = C.io_json(f"{a[1]}/niveis30.json")
     assert r["calculados"] == 3 and set(r["cidades"]) == {CAMPO_BOM, "1"} and r["dias"] == m["dias"] and r["gerado_em"] == m["gerado_em"] and r["versao"] == m["versao"]
-    v = (cena["mapa"] == 3).sum((1, 2)) * cena["px"]; cb, dois = r["cidades"][CAMPO_BOM], r["cidades"]["1"]
-    assert cb["dia"] == int(v.argmax()) and cb["km2"][0] == pytest.approx(v.max(), abs=1e-3) and "blocos" not in cb and all(x > 0 for x in cb["km2"])
-    assert dois["blocos"] == [0, cb["km2"][0]] and dois["km2"] == cb["km2"]
+    v = (cena["mapa"] == 3).sum((1, 2)) * cena["px"]; cb = r["cidades"][CAMPO_BOM]
+    assert cb["dia"] == int(v.argmax()) and cb["km2"][0] == pytest.approx(v.max(), abs=1e-3) and all(x > 0 for x in cb["km2"])
+    assert r["cidades"]["1"]["dia"] == cb["dia"] and r["cidades"]["1"]["km2"][0] >= cb["km2"][0]  # os pedaços somam
     assert C.resume(*a, processos=2) == r  # como roda no GitHub
 
 

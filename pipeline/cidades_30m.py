@@ -2,10 +2,10 @@
 
     python pipeline/cidades_30m.py --areas out/areas30 --previsao out/previsao30
 
-Faz em todos os quadros a mesma conta que o navegador faz em um (startreco/areas30.py), soma só o que é do município e guarda o pior dos
-10 dias. Sai o cidades30.json, ao lado do niveis30.json. Cidade sem nada previsto não entra na lista: "calculados" diz quantas foram vistas.
+Faz em todas as cidades a mesma conta que o navegador faz em uma (web/src/prever/calculo.js), soma só o que é do município e guarda o pior
+dos 10 dias. Sai o cidades30.json, ao lado do niveis30.json. Cidade sem nada previsto não entra na lista: "calculados" diz quantas foram vistas.
 """
-import argparse, functools, gzip, json, logging, multiprocessing, os, sys, time
+import argparse, functools, gzip, json, logging, math, multiprocessing, os, sys, time
 from concurrent.futures import ProcessPoolExecutor
 sys.path.insert(0, os.path.dirname(__file__))
 import numba
@@ -45,8 +45,15 @@ def pior_dia(t):
     d = max(range(len(t)), key=lambda i: (t[i][3], t[i][2], t[i][1], -i)); return d if t[d][1:].sum() > 0 else -1
 
 
+def quadros_da_cidade(grade, primeiro, geometria):
+    """Quadros que cobrem o município inteiro, na malha do primeiro da lista do areas.json. O mesmo do quadrosDaCaixa, no areas.js."""
+    aneis = [p[0] for p in ([geometria["coordinates"]] if geometria["type"] == "Polygon" else geometria["coordinates"])]; x, y = np.concatenate([np.array(a, float)[:, :2] for a in aneis]).T
+    faixa = lambda a, b, ini: [ini + k * A.AREA for k in range(math.floor((a - ini) / A.AREA), math.floor((b - ini) / A.AREA) + 1)]; res = grade["res"]
+    return [(r, c) for r in faixa((grade["norte"] - y.max()) / res, (grade["norte"] - y.min()) / res, primeiro[0]) for c in faixa((x.min() - grade["oeste"]) / res, (x.max() - grade["oeste"]) / res, primeiro[1])]
+
+
 def quadro(areas, abre, r0, c0, niv, geometria):
-    """km² do município em cada dia e faixa (dias x 4) num quadro."""
+    """km² do município em cada dia e faixa (dias x 4) num quadro. Fora da bacia não há previsão: não conta."""
     from rasterio.features import rasterize
     from rasterio.transform import from_origin
     g = areas["grade"]; t = np.zeros((len(niv), 4)); q = A.monta({k: v for k in A.ladrilhos_do_quadro(r0, c0) if (v := abre(*k)) is not None}, r0, c0)
@@ -55,19 +62,16 @@ def quadro(areas, abre, r0, c0, niv, geometria):
         return t
     passo = A.passo_m(g["res"], g["norte"], r0); px = passo[0] * passo[1] / 1e6
     dentro = rasterize([geometria], out_shape=(A.AREA, A.AREA), transform=from_origin(g["oeste"] + c0 * g["res"], g["norte"] - r0 * g["res"], g["res"], g["res"]), dtype="uint8") > 0
+    dentro &= q["susc"][A.FOLGA:-A.FOLGA, A.FOLGA:-A.FOLGA] != A.FORA
     for d in np.flatnonzero(cheio):
         t[d] = np.bincount(A.preve(q, niv[d], areas["regras"]["limiar"], passo)[dentro], minlength=4) * px
     return t
 
 
-def cidade(areas, abre, quadros, niv, geometria):
-    """O que vai para o arquivo, ou None se nada está previsto. km2: vermelho, laranja e amarelo no pior dia da cidade; blocos: vermelho
-    de cada bloco no pior dia dele."""
-    t = np.array([quadro(areas, abre, r, c, niv, geometria) for r, c in quadros]); d = pior_dia(t.sum(0))
-    if d < 0:
-        return None
-    r = dict(dia=d, km2=[round(float(v), 3) for v in t.sum(0)[d, :0:-1]])
-    return r if len(quadros) == 1 else dict(r, blocos=[round(float(b[:, 3].max()), 3) for b in t])
+def cidade(areas, abre, primeiro, niv, geometria):
+    """O que vai para o arquivo, ou None se nada está previsto. km2: vermelho, laranja e amarelo no pior dia da cidade."""
+    t = sum(quadro(areas, abre, r, c, niv, geometria) for r, c in quadros_da_cidade(areas["grade"], primeiro, geometria)); d = pior_dia(t)
+    return None if d < 0 else dict(dia=d, km2=[round(float(v), 3) for v in t[d, :0:-1]])
 
 
 def leitor(pasta, areas, guarda=48):
@@ -96,7 +100,7 @@ def _uma(x):
 
 def resume(pasta, previsao, geo, processos=1):
     ar = io_json(f"{pasta}/areas.json"); m, _ = niveis(previsao); assert ar["versao"] == m["versao"], "os níveis e os pacotes de área são de versões diferentes"
-    tarefas = [(k, v["quadros"], geo[k]) for k, v in ar["municipios"].items() if k in geo]
+    tarefas = [(k, v["quadros"][0], geo[k]) for k, v in ar["municipios"].items() if k in geo]
     if processos > 1:
         # spawn: processo novo de verdade. A cópia do processo (fork, o padrão do Linux) derruba o numba se ele já rodou neste
         with ProcessPoolExecutor(processos, multiprocessing.get_context("spawn"), _prepara, (pasta, previsao)) as ex:
