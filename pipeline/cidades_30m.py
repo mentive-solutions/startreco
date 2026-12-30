@@ -23,11 +23,13 @@ def io_json(p):
         return json.load(f)
 
 
-def malha(arq, uf="43"):
-    """{código: geometria} dos municípios, na mesma qualidade do contorno do site. Os limites quase nunca mudam: o arquivo guardado serve."""
+def malha(arq, ufs=("43",)):
+    """{código: geometria} dos municípios dos estados, na mesma qualidade do contorno do site. Os limites quase nunca mudam: o arquivo
+    guardado serve."""
     if not os.path.exists(arq):
         from previsao_30m import busca
-        r = busca(MALHA.format(uf=uf), None).json(); assert len(r["features"]) > 100, "a malha do IBGE veio incompleta"
+        r = [busca(MALHA.format(uf=uf), None).json() for uf in ufs]; assert all(len(x["features"]) > 100 for x in r), "a malha do IBGE veio incompleta"
+        r = dict(r[0], features=[f for x in r for f in x["features"]])
         os.makedirs(os.path.dirname(arq) or ".", exist_ok=True)
         with open(arq, "w", encoding="utf-8") as f:
             json.dump(r, f)
@@ -110,9 +112,9 @@ def resume(pasta, previsao, geo, processos=1):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--areas", default="out/areas30"); ap.add_argument("--previsao", default="out/previsao30"); ap.add_argument("--malha", default="out/malha30/rs.json")
+    ap = argparse.ArgumentParser(); ap.add_argument("--areas", default="out/areas30"); ap.add_argument("--previsao", default="out/previsao30"); ap.add_argument("--malha", help="sem ela: out/malha30/<códigos dos estados>.json")
     ap.add_argument("--processos", type=int, default=os.cpu_count() or 1); a = ap.parse_args(); logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s"); t0 = time.time()
-    r = resume(a.areas, a.previsao, malha(a.malha), a.processos); arq = f"{a.previsao}/cidades30.json"
+    ufs = sorted({k[:2] for k in io_json(f"{a.areas}/areas.json")["municipios"]}); r = resume(a.areas, a.previsao, malha(a.malha or f"out/malha30/{'_'.join(ufs)}.json", ufs), a.processos); arq = f"{a.previsao}/cidades30.json"
     with open(arq, "w", encoding="utf-8") as f:
         json.dump(r, f, ensure_ascii=False, separators=(",", ":"))
     c = r["cidades"]; nomes = {k: v["nome"] for k, v in io_json(f"{a.areas}/areas.json")["municipios"].items()}

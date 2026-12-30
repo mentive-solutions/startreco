@@ -1,10 +1,11 @@
 """Corta a bacia em pacotes de 30 m para o navegador e diz quais quadros de ~15 km cobrem cada município.
+Com --regiao, faz o mesmo para outra bacia de startreco/regioes.py, nas pastas dela (out/<região>/...).
 
     python pipeline/export_areas.py ladrilhos    out/areas30/l/{linha}_{coluna}.bin (formato em startreco/areas30.py)
     python pipeline/export_areas.py municipios   out/areas30/areas.json: quadros de cada município, ladrilhos e regras do mapa
     python pipeline/export_areas.py motor        out/motor30/motor30.npz: o que a previsão diária precisa (previsao_30m.py)
     python pipeline/export_areas.py conferir     compara os quadros montados com a conta na grade inteira
-    python pipeline/export_areas.py pacote       out/release30: os dois arquivos da Release areas30-v1
+    python pipeline/export_areas.py pacote       out/release30: os dois arquivos da Release (areas30-v1, no Guaíba)
     python pipeline/export_areas.py exemplo      web/e2e/fixtures/motor: Campo Bom em maio/2024, para o teste do site
 
 A cidade que cabe em 512 x 512 pixels tem um quadro só, centrado nela. A maior é coberta por vários, lado a lado, que o site junta.
@@ -17,16 +18,14 @@ import rasterio
 import vazao_30m
 from data_static_30m import Medidor
 from physics_30m import chao
-from startreco import areas30 as A, hydro30, io, physics30, vazao30
-from startreco.grid import GRID_GUAIBA as G
+from startreco import areas30 as A, hydro30, io, physics30, regioes, vazao30
 
 log = logging.getLogger("export_areas")
 IBGE = "https://servicodados.ibge.gov.br/api"
-UF = "43"                 # a RH Guaíba fica toda no Rio Grande do Sul
 MIN_FRAC = 0.10           # parte do município dentro da bacia para ele entrar
 MIN_BLOCO_KM2 = 1.0       # quadro com menos que isto do município não entra na lista (o site calcula mesmo assim)
 SITE_MAX_MB = 1000        # limite do GitHub Pages
-EXEMPLOS = {"Porto Alegre": "4314902", "Lajeado": "4311403"}
+MAXIMO_SEM_SERIE = 2.5    # posto que só transmite: a maior vazão possível é tomada como isto vezes a cheia comum (nos outros, de 1,8 a 2,5)
 
 
 def versao(a):
@@ -37,16 +36,21 @@ def versao(a):
     return h.hexdigest()[:12]
 
 
+def calibracao(a):
+    """Fator e limiar: os da região, se ela tiver uma cheia observada para calibrar; senão, os do Guaíba."""
+    p = f"{a.valid}/calibracao.json"; return io_json(p if os.path.exists(p) else f"{regioes.GUAIBA.pasta('valid30')}/calibracao.json")
+
+
 def limiar(a):
     """Suscetibilidade mínima (0 a 250) da calibração."""
-    return round(io_json(f"{a.valid}/calibracao.json")["limiar"] * 250)
+    return round(calibracao(a)["limiar"] * 250)
 
 
 def ladrilhos(a):
     from scipy import ndimage as ndi
-    L, F = A.LADO, A.FOLGA; os.makedirs(f"{a.out}/l", exist_ok=True); H, W = G.height, G.width
+    L, F = A.LADO, A.FOLGA; os.makedirs(f"{a.out}/l", exist_ok=True); H, W = a.reg.grid.height, a.reg.grid.width
     rd = lambda p: io.load(p); B, R, P = rd(f"{a.fisica}/barreira.tif"), rd(f"{a.fisica}/trecho.tif"), rd(f"{a.susc}/susc.tif")
-    P[rd(f"{a.labels}/agua_guaiba.tif") == 1] = A.AGUA; lim = limiar(a); R[(P < lim) | (P > 250)] = 0  # onde o modelo nunca prevê alagamento, o pacote não leva a barreira
+    P[rd(f"{a.labels}/agua_{a.reg.nome}.tif") == 1] = A.AGUA; lim = limiar(a); R[(P < lim) | (P > 250)] = 0  # onde o modelo nunca prevê alagamento, o pacote não leva a barreira
     bacia = rd(f"{a.static}/bacia.tif") > 0; z = chao(rd(f"{a.static}/dem.tif"), rd(f"{a.static}/predios.tif"))
     lista = [(r, c) for r in range(math.ceil(H / L)) for c in range(math.ceil(W / L)) if bacia[r * L:(r + 1) * L, c * L:(c + 1) * L].any()]
 
@@ -91,9 +95,9 @@ def quadros(m, km2):
 def municipios(a):
     import requests
     from rasterio.features import rasterize
-    pega = lambda u, **p: requests.get(IBGE + u, params=p, timeout=120).json()
-    nomes = {str(m["id"]): m["nome"] for m in pega(f"/v1/localidades/estados/{UF}/municipios")}
-    malha = pega(f"/v3/malhas/estados/{UF}", formato="application/vnd.geo+json", qualidade="intermediaria", intrarregiao="municipio")["features"]
+    pega = lambda u, **p: requests.get(IBGE + u, params=p, timeout=120).json(); G = a.reg.grid
+    nomes = {str(m["id"]): m["nome"] for uf in a.reg.estados for m in pega(f"/v1/localidades/estados/{uf}/municipios")}
+    malha = [f for uf in a.reg.estados for f in pega(f"/v3/malhas/estados/{uf}", formato="application/vnd.geo+json", qualidade="intermediaria", intrarregiao="municipio")["features"]]
     bacia = io.load(f"{a.static}/bacia.tif") > 0; km2 = hydro30.cell_area_km2(G); lad = io_json(f"{a.out}/ladrilhos.json"); res = {}; assert lad["limiar"] == limiar(a), "a calibração mudou: exporte os ladrilhos de novo"
     for f in malha:
         cod = str(f["properties"]["codarea"])
@@ -113,32 +117,33 @@ def municipios(a):
     io.write_meta(f"{a.out}/areas.json", dict(versao=lad["versao"], grade=dict(oeste=G.west, norte=G.north, res=G.res), lado=A.LADO, area=A.AREA, folga=A.FOLGA, regras=regras,
                                              ladrilhos=lad["lista"], municipios=dict(sorted(res.items(), key=lambda x: x[1]["nome"]))))
     return dict(municipios=len(res), com_um_quadro=sum(len(v["quadros"]) == 1 for v in res.values()), quadros=len(por_quadro), ladrilhos_por_quadro=round(float(np.mean(por_quadro)), 1),
-                **{n: res[c] for n, c in EXEMPLOS.items()})
+                **{n: res[c] for n, c in a.reg.exemplos.items()})
 
 
 def motor(a):
     """Tudo que a previsão diária usa da bacia, num arquivo só: trechos, cheia comum, calibração, pontos de chuva e réguas."""
-    t = vazao_30m.tabela(a); i, esc = vazao_30m._alvos(t); xy = np.load(f"{a.vazao}/chuva.npz")["xy"]; w = vazao_30m.pesos(xy, t); usa = (w * t["local_km2"][:, None]).sum(0) > 0
-    p = np.load(f"{a.vazao}/postos.npz"); cal = io_json(f"{a.valid}/calibracao.json"); os.makedirs(a.motor, exist_ok=True); arq = f"{a.motor}/motor30.npz"
-    np.savez_compressed(arq, **t, q_comum=np.load(f"{a.vazao}/comum.npz")["q_comum"], fator=cal["fator"], versao=versao(a), xy=xy[usa], peso=w[:, usa],
-                        postos=i[:-1], lago=i[-1], escala=esc, codigos=np.array(list(vazao_30m.POSTOS)), maximos=np.array([np.nanmax(p[c]) for c in vazao_30m.POSTOS]))
-    return dict(versao=versao(a), trechos=len(t["prox"]), pontos_de_chuva=int(usa.sum()), mb=round(os.path.getsize(arq) / 1e6, 1))
+    vivos = a.reg.ao_vivo or a.reg.postos; t = vazao_30m.tabela(a); i, esc = vazao_30m._alvos(t, a.reg, vivos); k = i[:len(vivos)]; xy = np.load(f"{a.vazao}/chuva.npz")["xy"]; w = vazao_30m.pesos(xy, t); usa = (w * t["local_km2"][:, None]).sum(0) > 0
+    p = np.load(f"{a.vazao}/postos.npz"); qc = np.load(f"{a.vazao}/comum.npz")["q_comum"]; os.makedirs(a.motor, exist_ok=True); arq = f"{a.motor}/motor30.npz"
+    maximos = np.array([np.nanmax(p[c]) if c in p.files else MAXIMO_SEM_SERIE * qc[r] * e for c, r, e in zip(vivos, k, esc)])
+    np.savez_compressed(arq, **t, q_comum=qc, fator=calibracao(a)["fator"], versao=versao(a), xy=xy[usa], peso=w[:, usa], postos=k, lago=i[-1] if a.reg.lago else 0,
+                        escala=esc, codigos=np.array(list(vivos)), nomes=np.array([v[0] for v in vivos.values()]), maximos=maximos, param=json.dumps(a.reg.param or {}))
+    return dict(versao=versao(a), trechos=len(t["prox"]), pontos_de_chuva=int(usa.sum()), reguas={v[0]: round(float(m)) for v, m in zip(vivos.values(), maximos)}, mb=round(os.path.getsize(arq) / 1e6, 1))
 
 
 def conferir(a, sorteados=60, margem=150):
-    """Monta quadros a partir dos ladrilhos e compara com a mesma conta feita direto na grade, no pior dia de maio/2024. Mede também
-    quanto o navegador baixa por quadro."""
+    """Monta quadros a partir dos ladrilhos e compara com a mesma conta feita direto na grade, no pior dia da cheia de estudo da região.
+    Mede também quanto o navegador baixa por quadro."""
     from rasterio.windows import Window
-    t = vazao_30m.tabela(a); ar = io_json(f"{a.out}/areas.json"); e = np.load(f"{a.vazao}/eventos.npz"); q = e["q 2024-05"]; cal = io_json(f"{a.valid}/calibracao.json")
-    n = physics30.niveis(t, q[int(q[:, vazao_30m.acha(t, *vazao_30m.LAGO)].argmax())], np.load(f"{a.vazao}/comum.npz")["q_comum"], cal["fator"]); cm = A.niveis_cm(n); existe = set(ar["ladrilhos"])
+    t = vazao_30m.tabela(a); ar = io_json(f"{a.out}/areas.json"); e = np.load(f"{a.vazao}/eventos.npz"); q = e[f"q {a.reg.evento}"]; cal = calibracao(a); G = a.reg.grid
+    n = physics30.niveis(t, q[int(q[:, vazao_30m.acha(t, *(a.reg.lago or next(iter(a.reg.postos.values()))[1:]))].argmax())], np.load(f"{a.vazao}/comum.npz")["q_comum"], cal["fator"]); cm = A.niveis_cm(n); existe = set(ar["ladrilhos"])
     todos = [(v["nome"], *q) for v in ar["municipios"].values() for q in v["quadros"]]; s = np.random.default_rng(0).choice(len(todos), min(sorteados, len(todos)), replace=False)
-    escolha = [x for x in todos if x[0] in EXEMPLOS] + [todos[i] for i in s]; F, M = A.FOLGA, margem
+    escolha = [x for x in todos if x[0] in a.reg.exemplos] + [todos[i] for i in s]; F, M = A.FOLGA, margem
 
     def um(x):
         nome, r0, c0 = x; lad = [k for k in A.ladrilhos_do_quadro(r0, c0) if f"{k[0]}_{k[1]}" in existe]; d = {k: open(f"{a.out}/l/{k[0]}_{k[1]}.bin", "rb").read() for k in lad}
         lat = G.north - (r0 + A.AREA / 2) * G.res; passo = A.passo_m(G.res, G.north, r0); f = A.preve(A.monta({k: A.abre(v) for k, v in d.items()}, r0, c0), cm, ar["regras"]["limiar"], passo)
         L = A.AREA + 2 * M; le = lambda p, v: rasterio.open(p).read(1, window=Window(c0 - M, r0 - M, L, L), boundless=True, fill_value=v)
-        B, R, P, agua = le(f"{a.fisica}/barreira.tif", 65535), le(f"{a.fisica}/trecho.tif", 0), le(f"{a.susc}/susc.tif", 255), le(f"{a.labels}/agua_guaiba.tif", 0) == 1
+        B, R, P, agua = le(f"{a.fisica}/barreira.tif", 65535), le(f"{a.fisica}/trecho.tif", 0), le(f"{a.susc}/susc.tif", 255), le(f"{a.labels}/agua_{a.reg.nome}.tif", 0) == 1
         z = chao(le(f"{a.static}/dem.tif", np.nan), le(f"{a.static}/predios.tif", 0)); lam = physics30.profundidade(B, R, n)
         g = physics30.faixas((lam >= physics30.MIN_DEPTH) & (P >= ar["regras"]["limiar"]) & (P <= 250) & ~agua, agua, z, lam, passo)[M:-M, M:-M]
         bacia = le(f"{a.static}/bacia.tif", 0)[M:-M, M:-M] > 0
@@ -147,10 +152,10 @@ def conferir(a, sorteados=60, margem=150):
         r = list(ex.map(um, escolha))
     ig, mb = np.array([x[1] for x in r]), np.array([x[2] for x in r]); pior = r[int(ig.argmin())]
     return dict(quadros=len(r), iguais_media=round(float(ig.mean()), 5), pior=[pior[0], round(pior[1], 5)], mb_medio=round(float(mb.mean()), 2), mb_maior=round(float(mb.max()), 2),
-                exemplos=[dict(nome=x[0], iguais=round(x[1], 5), mb=round(x[2], 2), pintado=round(x[3], 3)) for x in r if x[0] in EXEMPLOS])
+                exemplos=[dict(nome=x[0], iguais=round(x[1], 5), mb=round(x[2], 2), pintado=round(x[3], 3)) for x in r if x[0] in a.reg.exemplos])
 
 
-FONTES = """StarTreco, pacotes de área a 30 m da Região Hidrográfica do Guaíba
+FONTES = """StarTreco, pacotes de área a 30 m: {titulo}
 https://github.com/mentive-solutions/startreco
 
 Protótipo. Previsão provisória: não substitui os avisos da Defesa Civil (199) nem dos órgãos oficiais.
@@ -169,7 +174,7 @@ Feito a partir de:
 - Cobertura do solo: ESA WorldCover 2021 v200, CC BY 4.0. Contém dados Copernicus Sentinel modificados (2021), processados pelo consórcio
   ESA WorldCover.
 - Solo: ISRIC SoilGrids 2.0, CC BY 4.0.
-- Limite da bacia (SEMA-RS) e manchas de maio de 2024 usadas no treino: base da UFRGS, Zenodo 14617475, CC BY 4.0.
+{fontes}- Manchas de maio de 2024 no Rio Grande do Sul, usadas no treino do modelo: base da UFRGS, Zenodo 14617475, CC BY 4.0.
 - Outras cheias usadas no treino: Copernicus Emergency Management Service (GFM e EMSR720). Contém informação modificada do serviço.
 - Água permanente: JRC Global Surface Water v1.4 (Pekel et al. 2016).
 - Rios, vazões e níveis: ANA. Municípios: IBGE. Chuva da calibração: NASA POWER.
@@ -180,7 +185,7 @@ def pacote(a):
     """Os arquivos que vão para a Release: os ladrilhos com as fontes, para o site, e o motor, para a previsão diária."""
     import shutil, tarfile, io as mem
     ar = io_json(f"{a.out}/areas.json"); m = np.load(f"{a.motor}/motor30.npz"); assert str(m["versao"]) == ar["versao"] == versao(a), "exporte de novo: ladrilhos e motor são de versões diferentes"
-    os.makedirs(a.release, exist_ok=True); arq, txt = f"{a.release}/areas30.tar.gz", FONTES.encode()
+    os.makedirs(a.release, exist_ok=True); arq, txt = f"{a.release}/areas30.tar.gz", FONTES.format(titulo=a.reg.titulo, fontes=a.reg.fontes).encode()
     with tarfile.open(arq, "w:gz", compresslevel=1) as t:  # os ladrilhos já estão comprimidos
         t.add(f"{a.out}/areas.json", "areas.json"); i = tarfile.TarInfo("FONTES.txt"); i.size = len(txt); t.addfile(i, mem.BytesIO(txt))
         for n in ar["ladrilhos"]:
@@ -192,7 +197,7 @@ def pacote(a):
 def exemplo(a, cod="4303905", inicio="2024-04-30", dias=10):
     """Um quadro de verdade, com 10 dias da cheia de maio/2024 e o mapa que o Python faz dele: o navegador tem de fazer o mesmo."""
     import gzip, shutil
-    t = vazao_30m.tabela(a); ar = io_json(f"{a.out}/areas.json"); e = np.load(f"{a.vazao}/eventos.npz"); d = e["d 2024-05"]; k = int(np.flatnonzero(d == np.datetime64(inicio))[0]); cal = io_json(f"{a.valid}/calibracao.json")
+    G = a.reg.grid; assert a.reg is regioes.GUAIBA; t = vazao_30m.tabela(a); ar = io_json(f"{a.out}/areas.json"); e = np.load(f"{a.vazao}/eventos.npz"); d = e["d 2024-05"]; k = int(np.flatnonzero(d == np.datetime64(inicio))[0]); cal = calibracao(a)
     cm = np.array([A.niveis_cm(physics30.niveis(t, x, np.load(f"{a.vazao}/comum.npz")["q_comum"], cal["fator"])) for x in e["q 2024-05"][k:k + dias]]); v = ar["municipios"][cod]; r0, c0 = v["quadros"][0]
     lad = [f"{i}_{j}" for i, j in A.ladrilhos_do_quadro(r0, c0) if f"{i}_{j}" in set(ar["ladrilhos"])]; pasta = "web/e2e/fixtures/motor"; shutil.rmtree(pasta, ignore_errors=True); os.makedirs(f"{pasta}/areas30/l"); os.makedirs(f"{pasta}/previsao30")
     for n in lad:
@@ -220,9 +225,8 @@ ETAPAS = dict(ladrilhos=ladrilhos, municipios=municipios, motor=motor, conferir=
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("etapa", choices=list(ETAPAS))
-    for n, v in dict(static="out/static30", labels="out/labels30", fisica="out/fisica30", susc="out/susc30", vazao="out/vazao30", valid="out/valid30", out="out/areas30", motor="out/motor30", release="out/release30").items():
-        ap.add_argument(f"--{n}", default=v)
-    a = ap.parse_args(); logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s"); os.makedirs(a.out, exist_ok=True)
+    a = regioes.argumentos(ap, static="static30", labels="labels30", fisica="fisica30", susc="susc30", vazao="vazao30", valid="valid30", out="areas30", motor="motor30", release="release30")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s"); os.makedirs(a.out, exist_ok=True)
     with Medidor() as m:
         r = ETAPAS[a.etapa](a)
     print(json.dumps(dict(r, **m.info()), ensure_ascii=False, indent=1))
