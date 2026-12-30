@@ -9,6 +9,7 @@ export const FOLGA = 20; // pixels em volta do quadro, para as faixas não parar
 export const N = AREA + 2 * FOLGA;
 export const AGUA = 254, SEM_CHAO = 32000;
 export const NADA = 0, AMARELO = 1, LARANJA = 2, VERMELHO = 3;
+export const DENTRO = 0x40000000, SEM = 0x80000000; // marcas de empilha: é do município; fora da bacia, sem previsão
 const VERSAO = 1, FORA = 255, SEM_PERTO = 32767, Q = LADO * LADO;
 
 // ---------- ladrilho ----------
@@ -155,6 +156,15 @@ export function preve(q, nivel, regras, [alto, largo], mem) {
     for (let j = 0, p = (i + FOLGA) * N + FOLGA; j < AREA; j++, p++) fim[i * AREA + j] = prevista[p] ? VERMELHO : susc[p] === AGUA ? NADA : out[p];
   }
   return fim;
+}
+
+/** Os dias de um quadro num número por pixel: 2 bits por dia com a faixa (o 1º dia nos mais baixos), DENTRO e SEM. Sem mascara, tudo é DENTRO.
+ *  Fora da bacia não há previsão: nenhuma faixa. */
+export function empilha(classes, q, mascara) {
+  const m = new Uint32Array(AREA * AREA);
+  classes.forEach((c, d) => { for (let p = 0; p < m.length; p++) if (c[p]) m[p] |= c[p] << (2 * d); });
+  for (let i = 0, p = 0; i < AREA; i++) for (let j = 0; j < AREA; j++, p++) m[p] = (!mascara || mascara[p] ? DENTRO : 0) | (q.susc[(i + FOLGA) * N + FOLGA + j] === FORA ? SEM : m[p]);
+  return m;
 }
 
 /** Área (km²) de cada faixa, [nada, amarelo, laranja, vermelho]. mascara: conta só os pixels diferentes de zero (o município). */

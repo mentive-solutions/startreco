@@ -1,5 +1,5 @@
-// Cidades com previsão, os quadros de ~15 km de cada uma e as contas de geometria.
-import { getJson, IBGE, malha } from '../ibge.js';
+// Cidades com previsão, os limites delas e as contas de geometria.
+import { bbox, getJson, IBGE, malha } from '../ibge.js';
 
 export const LADO = 512; // pixels de um quadro (AREA, no motor)
 
@@ -20,57 +20,56 @@ export const contorno = (cod) => guarda(`mun${cod}`, async () => { const g = awa
 /** Map código -> nome dos municípios de um estado. */
 export const nomes = (uf) => guarda(`nomes${uf}`, async () => new Map((await getJson(`${IBGE}/v1/localidades/estados/${uf}/municipios`)).map((m) => [String(m.id), m.nome])));
 
+// ---------- quadros ----------
 /** [oeste, sul, leste, norte] do quadro [linha, coluna]. grade: { oeste, norte, res }. */
 export function caixaDoQuadro({ oeste, norte, res }, [r, c]) {
   const w = oeste + c * res, n = norte - r * res;
   return [w, n - LADO * res, w + LADO * res, n];
 }
 export const junta = (caixas) => caixas.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
-export const retangulo = ([w, s, e, n]) => ({ type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] });
 
-const poligonos = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates);
+/** Caixa que o mapa mostra: a da cidade ou, sem o contorno do IBGE, a dos quadros dela. */
+export const caixaDaCidade = (grade, quadros, geo) => (geo ? bbox(geo) : junta(quadros.map((q) => caixaDoQuadro(grade, q))));
 
-/** A parte de um município que fica dentro de uma caixa (Sutherland-Hodgman em cada anel). */
-export function recorta(geo, [w, s, e, n]) {
-  const lados = [[0, w, 1], [0, e, -1], [1, s, 1], [1, n, -1]]; // eixo, limite, sentido de dentro
-  const anel = (pts) => {
-    for (const [k, lim, sinal] of lados) {
-      const dentro = (p) => (p[k] - lim) * sinal >= 0, sai = [];
-      for (let i = 0; i < pts.length; i++) {
-        const a = pts[(i || pts.length) - 1], b = pts[i];
-        if (dentro(a) !== dentro(b)) { const t = (lim - a[k]) / (b[k] - a[k]); const p = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]; p[k] = lim; sai.push(p); }
-        if (dentro(b)) sai.push(b);
-      }
-      pts = sai;
-    }
-    return pts.length > 2 ? [...pts, pts[0]] : null;
-  };
-  const partes = poligonos(geo).map((pol) => pol.map((r) => anel(r.slice(0, -1)))).filter((pol) => pol[0]).map((pol) => pol.filter(Boolean));
-  return { type: 'MultiPolygon', coordinates: partes };
+/** Quadros [linha, coluna] que cobrem a caixa inteira, na mesma malha dos quadros da cidade. O cidades_30m.py faz igual. */
+export function quadrosDaCaixa({ oeste, norte, res }, [[r0, c0]], [w, s, e, n]) {
+  const faixa = (a, b, ini) => { const k0 = Math.floor((a - ini) / LADO), k1 = Math.floor((b - ini) / LADO); return Array.from({ length: k1 - k0 + 1 }, (_, k) => ini + (k0 + k) * LADO); };
+  const cs = faixa((w - oeste) / res, (e - oeste) / res, c0);
+  return faixa((norte - n) / res, (norte - s) / res, r0).flatMap((r) => cs.map((c) => [r, c]));
 }
+
+/** Mapa vazio do tamanho da caixa: { r, c: 1º pixel; h, w: tamanho; dados: um número por pixel, como sai do motor }. */
+export function mosaico({ oeste, norte, res }, [w, s, e, n]) {
+  const r = Math.floor((norte - n) / res), c = Math.floor((w - oeste) / res), alto = Math.ceil((norte - s) / res) - r, largo = Math.ceil((e - oeste) / res) - c;
+  return { r, c, h: alto, w: largo, dados: new Uint32Array(alto * largo) };
+}
+
+/** Cola no mosaico o quadro [linha, coluna] calculado pelo motor. */
+export function cola(m, [r0, c0], quadro) {
+  const c1 = Math.max(c0, m.c), c2 = Math.min(c0 + LADO, m.c + m.w);
+  if (c1 >= c2) return;
+  for (let r = Math.max(r0, m.r); r < Math.min(r0 + LADO, m.r + m.h); r++) {
+    const de = (r - r0) * LADO - c0;
+    m.dados.set(quadro.subarray(de + c1, de + c2), (r - m.r) * m.w + c1 - m.c);
+  }
+}
+
+// ---------- geometria ----------
+const poligonos = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates);
 
 /** Tudo menos a geometria: cobre o mundo em volta, com a área da geometria vazada. */
 export const emVolta = (geo) => ({ type: 'Polygon', coordinates: [[[-120, -70], [10, -70], [10, 40], [-120, 40], [-120, -70]], ...poligonos(geo).map((p) => p[0])] });
 
-/** Ponto para o número do bloco: o meio da maior parte dele que é do município. */
-export function meio(geo) {
-  let melhor = null, maior = 0;
-  for (const [r] of poligonos(geo)) {
-    let a = 0, x = 0, y = 0;
-    for (let i = 1; i < r.length; i++) { const k = r[i - 1][0] * r[i][1] - r[i][0] * r[i - 1][1]; a += k; x += (r[i - 1][0] + r[i][0]) * k; y += (r[i - 1][1] + r[i][1]) * k; }
-    if (Math.abs(a) > maior) { maior = Math.abs(a); melhor = [x / (3 * a), y / (3 * a)]; }
-  }
-  return melhor;
-}
-
-/** Quais pixels do quadro são do município (Uint8Array, 1 = é): só eles entram na conta de km². */
+let tela = null;
+/** Quais pixels do quadro são do município (Uint8Array, 1 = é), ou null se nenhum. */
 export function mascara(geo, [w, , e, n], res) {
-  const t = document.createElement('canvas'); t.width = t.height = LADO;
-  const ctx = t.getContext('2d', { willReadFrequently: true });
-  ctx.beginPath();
+  if (!tela) { tela = document.createElement('canvas'); tela.width = tela.height = LADO; }
+  const ctx = tela.getContext('2d', { willReadFrequently: true });
+  ctx.clearRect(0, 0, LADO, LADO); ctx.beginPath();
   for (const pol of poligonos(geo)) for (const r of pol) { r.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](((x - w) / (e - w)) * LADO, (n - y) / res)); ctx.closePath(); }
   ctx.fill('evenodd');
   const d = ctx.getImageData(0, 0, LADO, LADO).data, m = new Uint8Array(LADO * LADO);
-  for (let p = 0; p < m.length; p++) m[p] = d[4 * p + 3] >= 128 ? 1 : 0;
-  return m;
+  let tem = false;
+  for (let p = 0; p < m.length; p++) if (d[4 * p + 3] >= 128) { m[p] = 1; tem = true; }
+  return tem ? m : null;
 }

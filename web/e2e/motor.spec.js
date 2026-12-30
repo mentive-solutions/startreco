@@ -32,11 +32,11 @@ test('faz os 10 dias em menos de 1 s e dá o mesmo mapa que o Python', async ({ 
   const pedidos = await abre(page);
   const r = await page.evaluate(async (q) => {
     const x = await window.motor.preve(q);
-    return { ...x, classes: x.classes.map((c) => Array.from(c)) };
+    return { ...x, mapa: Array.from(x.mapa) };
   }, quadro);
   const certo = gunzipSync(readFileSync(`${raiz}esperado.bin`)), n = 512 * 512;
   let iguais = 0;
-  r.classes.forEach((c, d) => c.forEach((v, p) => { if (v === certo[d * n + p]) iguais++; }));
+  r.mapa.forEach((v, p) => { for (let d = 0; d < 10; d++) if (((v >>> (2 * d)) & 3) === certo[d * n + p]) iguais++; }); // 2 bits por dia
   expect(r.dias).toHaveLength(10);
   expect(iguais / (10 * n)).toBeGreaterThanOrEqual(0.999);
   expect(r.medidas.calcular_ms).toBeLessThan(1000);

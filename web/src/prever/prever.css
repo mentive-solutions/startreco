@@ -37,7 +37,6 @@
 .cores li { display:flex; align-items:center; gap:6px; }
 .cores i { width:18px; height:18px; border:1px solid #1e3a8a; border-radius:4px; }
 .g0 { background:#b4c1e3; } .g1 { background:#ee857d; } .g2 { background:#ca4444; } .g3 { background:#782323; }
-[data-nivel=cidade] .cores i { border-radius:50%; } [data-nivel=cidade] .cores .g0 { background:var(--azul); } /* como os números no mapa */
 
 /* dias */
 #resultado { margin-top:12px; }
@@ -63,6 +62,8 @@ i.amarelo { background:repeating-linear-gradient(135deg, var(--risco) 0 2px, #fd
 .faixas td { padding:8px 0 8px 8px; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .faixas td:nth-child(2) { font-weight:700; } .faixas td:last-child { color:var(--suave); }
 .faixas tr + tr > * { border-top:1px solid #e2e8f0; }
+.sem-previsao { display:flex; align-items:center; gap:10px; margin:0; padding:8px 0; border-top:1px solid #e2e8f0; }
+.sem-previsao i { flex:none; width:22px; height:22px; border:2px solid #475569; border-radius:4px; background:repeating-linear-gradient(45deg, #64748b 0 2px, #e2e8f0 2px 7px); }
 .miudo { margin:8px 0 0; font-size:.82rem; color:var(--suave); }
 .avisos { margin:10px 0 0; padding:0; list-style:none; }
 .avisos li { padding:8px 12px; border-radius:8px; background:#fffbeb; color:#78350f; font-size:.88rem; }
@@ -74,9 +75,6 @@ i.amarelo { background:repeating-linear-gradient(135deg, var(--risco) 0 2px, #fd
 /* mapa */
 .prever .maplibregl-ctrl-attrib { font-size:11px; }
 .carregando { position:absolute; top:12px; left:50%; transform:translateX(-50%); margin:0; padding:6px 14px; border-radius:8px; background:var(--fundo); color:#fff; font-size:.85rem; }
-.marca-bloco { width:42px; height:42px; border:2px solid #fff; border-radius:50%; color:#fff; font:700 1rem/1 system-ui, sans-serif; box-shadow:0 1px 6px rgba(15,23,42,.45); cursor:pointer; }
-.marca-bloco.g0 { background:var(--azul); } .marca-bloco.g1 { color:var(--fundo); }
-.marca-bloco:hover { border-color:var(--fundo); }
 .maplibregl-popup.dica { pointer-events:none; }
 .maplibregl-popup.dica .maplibregl-popup-content { padding:5px 10px; background:var(--fundo); color:#fff; font:600 .85rem/1.3 system-ui, sans-serif; border-radius:6px; }
 .maplibregl-popup.dica .maplibregl-popup-tip { display:none; }
@@ -96,7 +94,7 @@ i.amarelo { background:repeating-linear-gradient(135deg, var(--risco) 0 2px, #fd
   /* o mapa precisa do espaço: some o que o Voltar já resolve */
   [data-nivel=resultado] .cabeca { display:flex; align-items:center; gap:12px; margin-bottom:8px; }
   [data-nivel=resultado] .cabeca h1 { margin:0; font-size:1.15rem; }
-  [data-nivel=resultado] #trilha, [data-nivel=cidade] #rotulo-estado, [data-nivel=area] #rotulo-estado, [data-nivel=area] #rotulo-cidade { display:none; }
+  [data-nivel=resultado] #trilha, [data-nivel=area] #rotulo-estado { display:none; }
   #passo { margin-bottom:8px; font-size:.9rem; }
   .prever .escolhas { grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px 10px; }
   .prever .escolhas label { min-width:0; }

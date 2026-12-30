@@ -1,11 +1,10 @@
 // Onde a pessoa está no Prever. O endereço (hash) é a única fonte: todo clique muda o hash, e a página se redesenha a partir dele.
 // Assim o Voltar do navegador, um link compartilhado e o F5 caem sempre no mesmo lugar.
 //
-//   #/                        brasil      escolher o estado
-//   #/RS                      estado      escolher a cidade
-//   #/RS/4314902              cidade      cidade grande: escolher o bloco
-//   #/RS/4314902/b3           area        mapa travado, com o botão Prever (a cidade pequena já cai aqui em #/RS/4303905)
-//   #/RS/4314902/b3/previsao  previsao    prevendo e, depois, o resultado
+//   #/                     brasil      escolher o estado
+//   #/RS                   estado      escolher a cidade
+//   #/RS/4314902           area        mapa travado na cidade, com o botão Prever
+//   #/RS/4314902/previsao  previsao    prevendo e, depois, o resultado
 //
 // Só JavaScript puro, para os testes rodarem no Node.
 
@@ -19,37 +18,26 @@ export const UFS = Object.fromEntries([
 
 export const siglaDe = (cod) => Object.keys(UFS).find((s) => UFS[s].id === String(cod).slice(0, 2));
 
-/** { uf, cidade, bloco, previsao } de um hash. Não confere se existe: isso é com arruma. */
+/** { uf, cidade, previsao } de um hash. Não confere se existe: isso é com arruma. */
 export function leRota(hash) {
   const [uf = null, cidade = null, ...resto] = String(hash).replace(/^#?\/?/, '').split('/').filter(Boolean);
-  const b = resto.map((x) => /^b(\d+)$/.exec(x)).find(Boolean);
-  return { uf: uf && uf.toUpperCase(), cidade, bloco: b ? Number(b[1]) : null, previsao: resto.includes('previsao') };
+  return { uf: uf && uf.toUpperCase(), cidade, previsao: resto.includes('previsao') };
 }
 
-export function escreveRota({ uf, cidade, bloco, previsao } = {}) {
-  return `#/${[uf, uf && cidade, uf && cidade && bloco && `b${bloco}`, uf && cidade && previsao && 'previsao'].filter(Boolean).join('/')}`;
+export function escreveRota({ uf, cidade, previsao } = {}) {
+  return `#/${[uf, uf && cidade, uf && cidade && previsao && 'previsao'].filter(Boolean).join('/')}`;
 }
 
 /** Deixa só o que existe. cidades: municipios do areas.json. emBreve: a cidade pedida ainda não tem previsão. */
 export function arruma(rota, cidades) {
   const uf = UFS[rota.uf] ? rota.uf : null;
-  if (!uf || !rota.cidade) return { uf, cidade: null, bloco: null, previsao: false };
-  const c = siglaDe(rota.cidade) === uf ? cidades[rota.cidade] : null;
-  if (!c) return { uf, cidade: null, bloco: null, previsao: false, emBreve: siglaDe(rota.cidade) === uf ? rota.cidade : undefined };
-  const n = c.quadros.length, bloco = n > 1 && rota.bloco >= 1 && rota.bloco <= n ? rota.bloco : null;
-  return { uf, cidade: rota.cidade, bloco, previsao: rota.previsao && (n === 1 || bloco !== null) };
+  if (!uf || !rota.cidade) return { uf, cidade: null, previsao: false };
+  if (siglaDe(rota.cidade) === uf && cidades[rota.cidade]) return { uf, cidade: rota.cidade, previsao: rota.previsao };
+  return { uf, cidade: null, previsao: false, emBreve: siglaDe(rota.cidade) === uf ? rota.cidade : undefined };
 }
 
 /** Nível de uma rota já arrumada. */
-export function nivel({ uf, cidade, bloco, previsao }, cidades) {
-  if (!uf) return 'brasil';
-  if (!cidade) return 'estado';
-  if (cidades[cidade].quadros.length > 1 && !bloco) return 'cidade';
-  return previsao ? 'previsao' : 'area';
-}
+export const nivel = ({ uf, cidade, previsao }) => (!uf ? 'brasil' : !cidade ? 'estado' : previsao ? 'previsao' : 'area');
 
-/** Para onde vai o Voltar: do resultado e da área travada, para a escolha de blocos (cidade grande) ou de cidades. */
-export function acima({ uf, cidade, bloco }) {
-  if (bloco) return { uf, cidade };
-  return cidade ? { uf } : {};
-}
+/** Para onde vai o Voltar: do resultado e da cidade, para a escolha de cidades. */
+export const acima = ({ uf, cidade }) => (cidade ? { uf } : {});

@@ -1,9 +1,11 @@
-// prever.html: Brasil → estado → cidade → bloco → área travada → previsão de 10 dias a 30 m, feita no navegador.
+// prever.html: Brasil → estado → cidade, com o mapa travado → previsão de 10 dias a 30 m, feita no navegador.
 import '../style.css';
 import './prever.css';
 import { bbox } from '../ibge.js';
-import { criaMotor } from '../motor/index.js';
-import { caixaDoQuadro, carregaAreas, carregaResumo, contorno, junta, LADO, malhaDasCidades, malhaDosEstados, mascara, meio, nomes, recorta, retangulo } from './areas.js';
+import { DENTRO, SEM } from '../motor/fisica.js';
+import { criaMotor, quantos } from '../motor/index.js';
+import { caixaDaCidade, caixaDoQuadro, carregaAreas, carregaResumo, contorno, junta, malhaDasCidades, malhaDosEstados, nomes } from './areas.js';
+import { preveCidade } from './calculo.js';
 import { acima, arruma, escreveRota, leRota, nivel, siglaDe, UFS } from './estado.js';
 import { criaLinhaDoTempo } from './linha-do-tempo.js';
 import { BRASIL, criaMapa } from './mapa.js';
@@ -22,8 +24,7 @@ try {
   $('mapa').textContent = 'Este navegador não conseguiu abrir o mapa. Use as listas: os números da previsão aparecem mesmo assim.';
 }
 
-function tocou(tipo, chave) {
-  if (tipo === 'bloco') return vai({ ...rota, bloco: chave });
+function tocou(chave) {
   if (onde === 'brasil') return vai({ uf: siglaDe(chave) });
   if (cidades[chave]) return vai({ uf: rota.uf, cidade: chave });
   return emBreve(chave);
@@ -32,9 +33,11 @@ function tocou(tipo, chave) {
 /** Texto do ponto tocado no resultado. */
 function oQueHa(lon, lat) {
   if (!atual) return '';
-  const [w, , , n] = atual.caixa, { res } = areas.grade, r = Math.floor((n - lat) / res), c = Math.floor((lon - w) / res);
-  if (r < 0 || c < 0 || r >= LADO || c >= LADO) return '';
-  const f = FAIXAS.find((x) => x.faixa === atual.classes[atual.dia][r * LADO + c]);
+  const { oeste, norte, res } = areas.grade, m = atual.mapa, r = Math.floor((norte - lat) / res) - m.r, c = Math.floor((lon - oeste) / res) - m.c;
+  const v = r < 0 || c < 0 || r >= m.h || c >= m.w ? 0 : m.dados[r * m.w + c];
+  if (!(v & DENTRO)) return `Fora de ${nomeDaCidade()}. Para ver aqui, volte e escolha a outra cidade.`;
+  if (v & SEM) return 'Este ponto fica fora da bacia do Guaíba: ainda não há previsão aqui.';
+  const f = FAIXAS.find((x) => x.faixa === ((v >>> (2 * atual.dia)) & 3));
   return f ? `${f.nome}${f.explica ? ` (${f.explica})` : ''}.` : 'Nada previsto neste ponto, neste dia.';
 }
 
@@ -45,14 +48,12 @@ function vai(nova, { focar = true } = {}) {
   if (location.hash === h) desenha(); else location.hash = h;
 }
 const nomeDaCidade = () => cidades[rota.cidade]?.nome;
-const nomeDaArea = () => `${nomeDaCidade()}${rota.bloco ? `, bloco ${rota.bloco}` : ''}`;
 
 /** Os níveis acima do atual; o atual já é o título. */
 function trilha() {
   const passos = [];
   if (rota.uf) passos.push(['Brasil', {}]);
   if (rota.cidade) passos.push([UFS[rota.uf].nome, { uf: rota.uf }]);
-  if (rota.bloco) passos.push([nomeDaCidade(), { uf: rota.uf, cidade: rota.cidade }]);
   $('trilha').replaceChildren(...passos.map(([texto, destino]) => {
     const li = document.createElement('li'), b = Object.assign(document.createElement('button'), { type: 'button', textContent: texto });
     b.addEventListener('click', () => vai(destino));
@@ -84,7 +85,6 @@ function listaCidades(uf, todas, risco = {}) {
 }
 $('sel-estado').addEventListener('change', (e) => vai({ uf: e.target.value }, { focar: false }));
 $('sel-cidade').addEventListener('change', (e) => vai({ uf: rota.uf, cidade: e.target.value }, { focar: false }));
-$('sel-bloco').addEventListener('change', (e) => vai({ ...rota, bloco: Number(e.target.value) || null, previsao: false }, { focar: false }));
 $('voltar').addEventListener('click', () => vai(acima(rota)));
 $('prever').addEventListener('click', () => vai({ ...rota, previsao: true }));
 
@@ -98,13 +98,12 @@ function tela(titulo, passo) {
   mostra('voltar', onde !== 'brasil');
   mostra('escolhas', !['prevendo', 'resultado'].includes(onde));
   mostra('rotulo-cidade', onde !== 'brasil');
-  mostra('rotulo-bloco', !!rota.cidade && cidades[rota.cidade].quadros.length > 1);
   mostra('prever', onde === 'area' || onde === 'prevendo');
   mostra('resultado', onde === 'resultado');
   mostra('limites', onde === 'area' || onde === 'resultado');
   mostra('mapa-nacional', onde === 'estado' && !cobertos().has(rota.uf));
   $('prever').disabled = onde === 'prevendo'; $('prever').textContent = onde === 'prevendo' ? 'Calculando os 10 dias…' : 'Prever os próximos 10 dias';
-  $('sel-estado').value = rota.uf || ''; $('sel-cidade').value = rota.cidade || ''; $('sel-bloco').value = rota.bloco || '';
+  $('sel-estado').value = rota.uf || ''; $('sel-cidade').value = rota.cidade || '';
   trilha();
   if (onde !== 'prevendo') $('fala').textContent = `${titulo}. ${passo}`;
   if (foco && onde !== 'prevendo') { foco = false; $('titulo').focus({ preventScroll: true }); document.querySelector('.corpo').scrollTop = 0; }
@@ -134,17 +133,17 @@ async function emBreve(cod) {
 async function desenha() {
   const n = ++pedido, vale = () => n === pedido, antes = rota;
   linha?.para(); linha = null; atual = null;
+  motor?.fecha(); motor = null; // quem saiu no meio do cálculo não gasta mais bateria com ele
   const pedida = arruma(leRota(location.hash), cidades);
-  rota = pedida; onde = nivel(rota, cidades);
+  rota = pedida; onde = nivel(rota);
   if (rota.uf !== antes.uf) listaCidades(rota.uf);
-  if (rota.cidade !== antes.cidade) $('sel-bloco').replaceChildren(new Option('Escolha o bloco', ''), ...(cidades[rota.cidade]?.quadros || []).map((_, i) => new Option(`Bloco ${i + 1}`, i + 1)));
   mostra('carregando', true);
   try {
-    await { brasil, estado, cidade, area, previsao }[onde](vale);
+    await { brasil, estado, area, previsao }[onde](vale);
   } finally { if (vale()) mostra('carregando', false); }
 }
 
-function limpa() { mapa.faixas(null); mapa.area(null); mapa.blocos([]); mapa.cidade(null); mapa.divisoes(null); }
+function limpa() { mapa.faixas(null); mapa.cidade(null); mapa.divisoes(null); }
 const pinta = (geo, extra) => ({ ...geo, features: geo.features.map((f) => ({ ...f, properties: { ...f.properties, codarea: String(f.properties.codarea), ...extra(String(f.properties.codarea)) } })) });
 
 async function brasil(vale) {
@@ -180,65 +179,55 @@ async function estado(vale) {
 
 /** Contorno do município; se o IBGE não responder, segue sem ele. */
 const contornoOuNada = (cod) => contorno(cod).catch(() => null);
-const parcial = () => { const c = cidades[rota.cidade]; return c.bacia < 0.9 ? ` Só ${Math.round(c.bacia * 100)}% do município fica na bacia do Guaíba: no resto ainda não há previsão.` : ''; };
+const INTEIRA = 0.9; // abaixo disto, a parte sem previsão precisa ser dita
+const parcial = () => { const { bacia } = cidades[rota.cidade]; return bacia < INTEIRA ? ` Só ${Math.round(bacia * 100)}% do município fica na bacia do Guaíba: no resto ainda não há previsão.` : ''; };
 
-async function cidade(vale) {
-  const c = cidades[rota.cidade], n = c.quadros.length;
-  tela(c.nome, `O município é maior que a área de uma previsão. Escolha um dos ${n} blocos, no mapa ou na lista.${parcial()}`);
-  await mapa.pronto; if (!vale()) return;
-  const caixas = c.quadros.map((q) => caixaDoQuadro(areas.grade, q));
-  limpa(); mapa.trava(junta(caixas), 28);
-  const [geo, al] = await Promise.all([contornoOuNada(rota.cidade), alerta()]); if (!vale()) return;
-  const risco = al.cidades[rota.cidade], nome = (i) => `Bloco ${i + 1}${risco?.blocos[i] > 0 ? ` · ${km2(risco.blocos[i])}` : ''}`;
-  if (risco) mostraCores(`Na cidade toda, ${piorDaCidade(risco, al.dias)}.`, 'Alagamento previsto em cada bloco, no pior dia dele');
-  caixas.forEach((_, i) => { $('sel-bloco').options[i + 1].text = nome(i); });
-  if (!geo) erro(`${SEM_IBGE} Os blocos aparecem sem o contorno da cidade.`);
-  mapa.cidade(geo);
-  mapa.blocos(caixas.map((cx, i) => { const g = geo ? recorta(geo, cx) : retangulo(cx); return { n: i + 1, nome: nome(i), grau: risco?.blocos[i] > 0 ? grau(risco.blocos[i]) : 0, geo: g, ponto: meio(g) || [(cx[0] + cx[2]) / 2, (cx[1] + cx[3]) / 2] }; }));
-}
-
-/** Trava o mapa na área da rota e devolve o que a previsão precisa. */
+/** Trava o mapa na cidade e devolve o que a previsão precisa. */
 async function prepara(vale) {
-  const quadro = cidades[rota.cidade].quadros[(rota.bloco || 1) - 1], caixa = caixaDoQuadro(areas.grade, quadro);
+  const { quadros } = cidades[rota.cidade], { grade } = areas;
   await mapa.pronto; if (!vale()) return null;
-  limpa(); mapa.area(caixa); mapa.trava(caixa, 24);
+  limpa(); mapa.trava(caixaDaCidade(grade, quadros), 24);
   const geo = await contornoOuNada(rota.cidade); if (!vale()) return null;
-  if (geo) { mapa.area(caixa, geo); mapa.cidade(geo); }
-  return { quadro, caixa, geo };
+  if (geo) { mapa.cidade(geo); mapa.trava(caixaDaCidade(grade, quadros, geo), 24); }
+  return { grade, quadros, geo };
 }
 
 async function area(vale) {
-  tela(nomeDaArea(), `Esta é a área da previsão, com uns 15 km de lado.${parcial()}`);
-  await prepara(vale);
+  tela(nomeDaCidade(), `Toque em Prever para ver onde pode alagar ${parcial() ? 'nos próximos 10 dias.' : 'na cidade inteira, nos próximos 10 dias.'}${parcial()}`);
+  const [, al] = await Promise.all([prepara(vale), alerta()]); if (!vale()) return;
+  const r = al.cidades[rota.cidade];
+  if (r) mostraCores(`Na cidade toda, ${piorDaCidade(r, al.dias)}.`);
 }
 
 async function previsao(vale) {
-  onde = 'prevendo'; tela(nomeDaArea(), '');
+  onde = 'prevendo'; tela(nomeDaCidade(), '');
   $('fala').textContent = 'Calculando os 10 dias…';
   try {
     const p = await prepara(vale); if (!p) return;
-    motor ??= criaMotor();
-    const r = await motor.preve(p.quadro, p.geo ? mascara(p.geo, p.caixa, areas.grade.res) : undefined); if (!vale()) return;
-    onde = 'resultado'; tela(nomeDaArea(), '');
+    const meu = motor = criaMotor({ trabalhadores: quantos() });
+    const r = await preveCidade(meu, p, (x) => { if (vale() && p.quadros.length > 1) $('prever').textContent = `Calculando os 10 dias… ${Math.floor(100 * x)}%`; }); if (!vale()) return;
+    meu.fecha(); motor = null; // devolve a memória; se precisar de novo, os arquivos estão no cache do navegador
+    onde = 'resultado'; tela(nomeDaCidade(), '');
     atual = { ...r, ...p, dia: 0 };
-    resultado(atual); mapa.libera();
+    mapa.faixas(r.mapa, p.grade); resultado(atual); mapa.libera();
   } catch (e) {
     if (!vale()) return;
     motor?.fecha(); motor = null; // a próxima tentativa baixa tudo de novo
     history.replaceState(null, '', escreveRota({ ...rota, previsao: false }));
     rota = { ...rota, previsao: false }; onde = 'area';
-    tela(nomeDaArea(), 'Toque em Prever para tentar de novo.');
+    tela(nomeDaCidade(), 'Toque em Prever para tentar de novo.');
     erro(`Não deu para fazer a previsão agora. ${e.message}`);
   }
 }
 
 // ---------- resultado ----------
-function resultado({ dias, km2: tabela, previsao: pv, geo }) {
-  const hoje = hojeIso(), pior = piorDia(tabela), nada = pior < 0;
+function resultado({ dias, km2: tabela, sem_km2: sem, previsao: pv, geo }) {
+  const hoje = hojeIso(), pior = piorDia(tabela), nada = pior < 0, falta = sem >= 0.1; // falta: há um pedaço riscado que dá para ver no mapa
+  mostra('sem-previsao', falta);
   const mostraDia = (d) => {
     const t = tabela[d], total = t.reduce((a, b) => a + b, 0);
     atual.dia = d;
-    mapa.faixas(atual.classes[d], atual.caixa);
+    mapa.dia(d);
     $('dia-titulo').textContent = dias[d] === hoje ? `Hoje, ${porExtenso(hoje).split(', ')[1]}` : porExtenso(dias[d]);
     $('faixas').replaceChildren(...FAIXAS.map((f) => {
       const tr = document.createElement('tr'), th = document.createElement('th'), nome = Object.assign(document.createElement('span'), { textContent: f.nome });
@@ -248,12 +237,12 @@ function resultado({ dias, km2: tabela, previsao: pv, geo }) {
       return tr;
     }));
     const chuva = pv.chuva?.media_da_bacia_mm?.[d];
-    $('contexto').textContent = `${chuva === undefined ? '' : `Chuva média na bacia do Guaíba neste dia: ${Math.round(chuva)} mm. `}As porcentagens são ${geo ? `da parte de ${nomeDaCidade()} que aparece no quadro azul` : 'do quadro azul inteiro'}. Previsão feita em ${feitaEm(pv)}.`;
+    $('contexto').textContent = `${chuva === undefined ? '' : `Chuva média na bacia do Guaíba neste dia: ${Math.round(chuva)} mm. `}As porcentagens são ${!geo ? 'da área mostrada no mapa' : falta ? `da parte de ${nomeDaCidade()} que tem previsão` : `da área de ${nomeDaCidade()}`}. Previsão feita em ${feitaEm(pv)}.`;
     frase(d);
   };
   const frase = (d) => {
     const p = $('frase');
-    if (nada) { p.textContent = 'Nenhum alagamento previsto nesta área nos próximos 10 dias.'; return; }
+    if (nada) { p.textContent = 'Nenhum alagamento previsto na cidade nos próximos 10 dias.'; return; }
     if (d === pior) { p.textContent = 'Este é o dia com mais área em risco.'; return; }
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: porExtenso(dias[pior]) });
     b.addEventListener('click', () => linha.escolhe(pior));
@@ -261,7 +250,7 @@ function resultado({ dias, km2: tabela, previsao: pv, geo }) {
   };
   linha = criaLinhaDoTempo({ raiz: $('dias'), tocar: $('tocar'), dias, tabela, hoje, aoMudar: mostraDia });
   $('avisos').replaceChildren(...avisos(pv, hoje).map((x) => Object.assign(document.createElement('li'), { textContent: x })));
-  $('fala').textContent = `Previsão pronta para ${nomeDaArea()}. ${nada ? 'Nenhum alagamento previsto nos próximos 10 dias.' : `Dia com mais área em risco: ${porExtenso(dias[pior])}.`}`;
+  $('fala').textContent = `Previsão pronta para ${nomeDaCidade()}. ${nada ? 'Nenhum alagamento previsto nos próximos 10 dias.' : `Dia com mais área em risco: ${porExtenso(dias[pior])}.`}`;
 }
 
 // ---------- começo ----------
