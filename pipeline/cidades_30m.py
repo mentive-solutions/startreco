@@ -5,7 +5,7 @@
 Faz em todos os quadros a mesma conta que o navegador faz em um (startreco/areas30.py), soma só o que é do município e guarda o pior dos
 10 dias. Sai o cidades30.json, ao lado do niveis30.json. Cidade sem nada previsto não entra na lista: "calculados" diz quantas foram vistas.
 """
-import argparse, functools, gzip, json, logging, os, sys, time
+import argparse, functools, gzip, json, logging, multiprocessing, os, sys, time
 from concurrent.futures import ProcessPoolExecutor
 sys.path.insert(0, os.path.dirname(__file__))
 import numba
@@ -98,7 +98,8 @@ def resume(pasta, previsao, geo, processos=1):
     ar = io_json(f"{pasta}/areas.json"); m, _ = niveis(previsao); assert ar["versao"] == m["versao"], "os níveis e os pacotes de área são de versões diferentes"
     tarefas = [(k, v["quadros"], geo[k]) for k, v in ar["municipios"].items() if k in geo]
     if processos > 1:
-        with ProcessPoolExecutor(processos, initializer=_prepara, initargs=(pasta, previsao)) as ex:
+        # spawn: processo novo de verdade. A cópia do processo (fork, o padrão do Linux) derruba o numba se ele já rodou neste
+        with ProcessPoolExecutor(processos, multiprocessing.get_context("spawn"), _prepara, (pasta, previsao)) as ex:
             r = list(ex.map(_uma, tarefas, chunksize=4))
     else:
         _prepara(pasta, previsao); r = [_uma(x) for x in tarefas]
