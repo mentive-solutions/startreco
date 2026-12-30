@@ -7,7 +7,7 @@ import { caixaDaCidade, cola, emVolta, mosaico, quadrosDaCaixa } from '../src/pr
 import { acima, arruma, escreveRota, leRota, nivel } from '../src/prever/estado.js';
 import { avisos, grau, km2, pct, piorDaCidade, piorDia, situacao } from '../src/prever/resumo.js';
 
-// prever.html: o fluxo inteiro, do Brasil ao resultado, com os pacotes de verdade de Campo Bom (fixtures/motor) e o IBGE simulado.
+// index.html: o fluxo inteiro, do Brasil ao resultado, com os pacotes de verdade de Campo Bom (fixtures/motor) e o IBGE simulado.
 // "Porto Alegre" aqui é um município inventado, em duas partes: uma fora da bacia e outra dentro do quadro de Campo Bom. Ele ocupa 4 quadros e
 // só 2 estão na lista do areas.json, como acontece com as cidades grandes de verdade.
 const raiz = fileURLToPath(new URL('./fixtures/motor/', import.meta.url)), PNG = readFileSync(fileURLToPath(new URL('./fixtures/dia.png', import.meta.url)));
@@ -57,7 +57,7 @@ async function abre(page, hash = '', { dias = 'hoje', ibge = true, falha = () =>
     if (espera && p.endsWith('niveis30.bin')) await new Promise((ok) => { setTimeout(ok, espera); });
     return existsSync(raiz + p) ? r.fulfill({ body: readFileSync(raiz + p), contentType: 'application/octet-stream' }) : r.fulfill({ status: 404, body: '' });
   });
-  await page.goto(`./prever.html${hash}`);
+  await page.goto(`./${hash}`);
   return erros;
 }
 
@@ -197,10 +197,60 @@ test('cidade grande, pelas listas: os pedaços viram um mapa só', async ({ page
   await noNivel(page, 'resultado');
   await page.goBack();
   await noNivel(page, 'area');
-  await page.goto(`./prever.html#/RS/${POA}/b2/previsao`); // link antigo, com bloco
+  await page.goto(`./#/RS/${POA}/b2/previsao`); // link antigo, com bloco
   await page.reload();
   await noNivel(page, 'resultado');
   await expect(page.locator('h1')).toHaveText('Porto Alegre');
+  expect(erros).toEqual([]);
+});
+
+// Os quatro níveis: [endereço, data-nivel, título].
+const BR = ['#/', 'brasil', 'Onde você quer ver?'], RS = ['#/RS', 'estado', 'Rio Grande do Sul'], AREA_CB = [`#/RS/${CB}`, 'area', 'Campo Bom'], RES = [`#/RS/${CB}/previsao`, 'resultado', 'Campo Bom'];
+async function confere(page, [h, n, titulo]) {
+  await noNivel(page, n);
+  await expect(page).toHaveURL(new RegExp(`/${h}$`));
+  await expect(page.locator('h1')).toHaveText(titulo);
+  await expect(page.locator('#voltar')).toBeVisible({ visible: n !== 'brasil' });
+  await expect(page.locator('#prever')).toBeVisible({ visible: n === 'area' });
+  await expect(page.locator('#resultado')).toBeVisible({ visible: n === 'resultado' });
+  await expect(mapaLivre(page)).toHaveCount(n === 'resultado' ? 1 : 0); // só o resultado solta o mapa
+}
+
+test('link direto e F5 abrem cada nível', async ({ page }) => {
+  const erros = await abre(page);
+  for (const onde of [BR, RS, AREA_CB, RES]) {
+    await page.goto(`./${onde[0]}`); await confere(page, onde);
+    await page.reload(); await confere(page, onde);
+  }
+  expect(erros).toEqual([]);
+});
+
+test('Voltar, trilha e o voltar do navegador, para quem chegou por link', async ({ page }) => {
+  const erros = await abre(page, RES[0]), em = (onde) => confere(page, onde);
+  await em(RES);
+  await page.locator('#voltar').click(); await em(RS); // sobe um nível: a cidade já foi vista
+  await page.locator('#voltar').click(); await em(BR);
+  await page.goBack(); await em(RS);
+  await page.goBack(); await em(RES);
+  await page.goto(`./${AREA_CB[0]}`); await em(AREA_CB);
+  const passo = (nome) => page.locator('#trilha button', { hasText: nome });
+  await expect(page.locator('#trilha button')).toHaveText(['Brasil', 'Rio Grande do Sul']);
+  await passo('Rio Grande do Sul').click(); await em(RS);
+  await passo('Brasil').click(); await em(BR);
+  await page.goto('./#/ZZ/123/previsao'); await noNivel(page, 'brasil'); // endereço que não existe
+  await page.goto(`./#/RS/${CANOAS}/previsao`); await noNivel(page, 'estado'); // cidade ainda sem previsão
+  await expect(page.locator('#passo')).toHaveText('Canoas ainda não tem previsão. Em breve.');
+  expect(erros).toEqual([]);
+});
+
+test('o endereço antigo, prever.html, abre no mesmo lugar', async ({ page }) => {
+  const erros = await abre(page, 'prever.html');
+  await noNivel(page, 'brasil');
+  await page.goto(`./prever.html#/RS/${CB}/previsao`);
+  await noNivel(page, 'resultado');
+  await expect(page).toHaveURL(new RegExp(`4173/#/RS/${CB}/previsao$`));
+  await page.goBack(); // o endereço antigo não fica no histórico: o voltar não prende a pessoa
+  await noNivel(page, 'brasil');
   expect(erros).toEqual([]);
 });
 
@@ -352,7 +402,14 @@ test('sem os pacotes de área, tudo fica em breve, sem quebrar', async ({ page }
 test('estado sem previsão mostra em breve e o mapa nacional', async ({ page }) => {
   await abre(page, '#/SP');
   await expect(page.locator('#passo')).toContainText('São Paulo ainda não tem previsão detalhada');
-  await expect(page.locator('#mapa-nacional a')).toBeVisible();
+  const nacional = page.locator('#mapa-nacional a');
+  await expect(nacional).toHaveAttribute('href', './nacional.html');
+  await expect(nacional).toBeVisible();
+  await page.goto('./#/RS');
+  await noNivel(page, 'estado');
+  await expect(nacional).toBeHidden(); // onde há previsão de 30 m, a nacional só confundiria
+  await page.goto('./#/');
+  await expect(nacional).toBeVisible();
   await page.locator('#abrir-sobre').click();
   await expect(page.locator('#sobre')).toContainText('ninguém pode cobrar por ele');
 });

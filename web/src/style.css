@@ -52,3 +52,5 @@ main { position:relative; flex:1; min-height:0; }
 .res-area { margin:2px 0; font-size:1.05rem; }
 @media (max-width: 600px) { .escolhas select { max-width:none; } }
 a.link-sobre { text-decoration:none; display:inline-block; }
+.detalhada { margin:0 0 8px; padding:6px 10px; border-radius:8px; background:#eff6ff; font-size:.82rem; }
+.detalhada a { color:var(--azul); font-weight:600; }
