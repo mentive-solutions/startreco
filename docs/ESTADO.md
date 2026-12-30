@@ -117,7 +117,7 @@ critério de pronto da anterior cumprido e registrado aqui. O site e a previsão
 | 3. Retreino e validação | critério cumprido em 29/12/2026 (PR 4, na `main`) |
 | 4. Pacotes de área e motor do Prever | critério cumprido em 29/12/2026 (PR 5, na `main`) |
 | 5. Novo fluxo do site | critério cumprido em 30/12/2026 (PR 6, na `main`) |
-| 6. Testes e publicação | pronta na branch `fase6-publicacao`; o critério se cumpre com o merge |
+| 6. Testes e publicação | critério cumprido em 30/12/2026 (PR 7, na `main`) |
 
 ### Fase 0 - Ambiente (29/12/2026)
 
@@ -396,7 +396,7 @@ Decisões:
 & $py pipeline/previsao_30m.py
 ```
 
-**Publicação** (aprovada pelo Bryam em 29/12). O workflow `previsao30` faz a previsão todo dia às 05h40 de Brasília e a guarda na Release
+**Publicação** (aprovada pelo Bryam em 29/12). O workflow `previsao30` faz a previsão a cada 3 horas (até 30/12, uma vez por dia) e a guarda na Release
 `previsao30-latest`. O `pages` copia para o site os pacotes (`areas30/`) e os níveis do dia (`previsao30/`). Os dois dependem da Release
 `areas30-v1`, com `areas30.tar.gz` (44 MB) e `motor30.npz` (12 MB), que o `export_areas.py pacote` monta em `out/release30` e que é enviada à
 mão. Sem ela, o `previsao30` só avisa e o site sai como antes. Passo a passo em `docs/operacao.md`.
@@ -478,8 +478,8 @@ mesmos níveis do GitHub. A página avisa que o mapa muda junto com a chuva.
 | Testes do pipeline: grade de 30 m, rótulos, exportação e paridade da física | 131 passam: `test_static30.py`, `test_labels_cheias.py`, `test_areas30.py`, `test_motor_js.py` e os demais |
 | Testes do site no computador e no celular, com todos os estados do fluxo, o Voltar e o endereço | 54 passam; no `prever.spec.js` são 17 em cada aparelho |
 | Página nova no Lighthouse | acessibilidade 100 na página inicial, no resultado e na nacional; desempenho no celular simulado: 79, 80 e 90 |
-| Fluxo novo na página inicial | na branch; vai ao ar com o merge |
-| Tudo verde na `main` | a conferir depois do merge |
+| Fluxo novo na página inicial | no ar desde 30/12; o caminho inteiro foi refeito no site publicado, no computador e no celular simulado, sem erro |
+| Tudo verde na `main` | `tests`, `web-tests` e `pages` passaram no merge do PR 7 (`5800048`) |
 
 O que mudou nos endereços:
 
@@ -493,7 +493,8 @@ O que mudou nos endereços:
 - As duas páginas nacionais avisam que, na região do Guaíba, vale a previsão por cidade, porque as duas podem discordar.
 - O Lighthouse usa os arquivos de Campo Bom dos testes (`npm run lighthouse:site`), para examinar também a tela de resultado. O `?tela=resultado` no
   endereço não muda nada na página: sem ele, o Lighthouse junta as duas telas e fica com a melhor nota.
-- Os workflows de produção não mudaram. No `web-tests`, o resumo passou a dizer de qual página é cada nota.
+- O `previsao30` passou a rodar a cada 3 horas (decisão do Bryam em 30/12). Os outros workflows de produção não mudaram. No `web-tests`, o resumo
+  passou a dizer de qual página é cada nota.
 
 **Primeira previsão no ar (30/12, 09h20).** O `previsao30` levou cerca de 1 min 10 s, 22 s deles no resumo por cidade. A ANA respondeu para o GitHub: 6 dos 7
 postos de vazão e a régua do Cais Mauá, até o dia anterior. Havia alagamento previsto em 8 das 248 cidades, na região do Vacacaí e do Jacuí; em São
@@ -534,8 +535,8 @@ dele é publicado.
 
 ### Cuidados para as próximas fases
 
-- O GitHub atrasa os horários marcados: de 26 a 29/12 o `forecast` saiu de 6,6 a 10,9 horas depois da hora. De manhã, a página costuma mostrar a
-  previsão de ontem, com aviso. Detalhes em `docs/operacao.md`.
+- O GitHub atrasa os horários marcados: de 26 a 29/12 o `forecast` saiu de 6,6 a 10,9 horas depois da hora. Por isso o `previsao30` roda a cada 3
+  horas. Com 60 dias sem atividade no repositório, os horários são desligados. Detalhes em `docs/operacao.md`.
 - O workflow `forecast` usa a Release `model-*` mais recente. O modelo de 30 m precisa de outro prefixo de tag,
   senão entra na previsão nacional.
 - Quem mudar uma conta do mapa em `areas30.py` ou `physics30.py` muda também o `web/src/motor/fisica.js`: o `test_motor_js.py` compara os
