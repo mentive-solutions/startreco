@@ -97,3 +97,11 @@ def test_arquivos_para_o_navegador(tmp_path):
     r = json.loads((tmp_path / "niveis30.json").read_text(encoding="utf-8")); v = np.frombuffer(gzip.decompress((tmp_path / r["arquivo"]).read_bytes()), "<u2").reshape(len(r["dias"]), r["trechos"])
     assert r["dias"][0] == str(HOJE) and len(r["dias"]) == 10 and r["versao"] == "abc123" and r["provisorio"] is True and np.abs(v / 100 - h).max() <= 0.0051
     assert r["chuva"]["media_da_bacia_mm"][1] == 120 and r["nivel_do_guaiba_m"][0] >= vazao30.LAGO_NIVEL[0] and max(r["trechos_acima_da_cheia_comum"]) > 0
+
+
+def test_regiao_sem_lago_com_ajuste_e_nomes_proprios(tmp_path):
+    m = dict(motor(), lago=0, lago_km2=np.zeros(8), codigos=np.array(["65950200", "65960001"]), nomes=np.array(["Marrecas em Francisco Beltrão", "Chopim em Águas do Verê"]), param=json.dumps(dict(solo=0.5, encosta_dias=0.3)))
+    s = Sessao(); q, h, usadas = pv.reguas(m, DIAS[-15:-10], s, pausa=0); assert [u["nome"] for u in usadas] == ["Marrecas em Francisco Beltrão", "Chopim em Águas do Verê"] and len(s.pedidos) == 2 and np.isnan(h).all()
+    mm = np.full((len(DIAS), 2), 2.0); mm[-9:-7] = 120; nada = (np.full((20, 2), np.nan), np.full(20, np.nan)); a = pv.preve(m, DIAS, mm, *nada); b = pv.preve({k: v for k, v in m.items() if k != "param"}, DIAS, mm, *nada)
+    assert a[0][:, 1].max() > 100 and a[0][:, 5].max() > 1.2 * b[0][:, 5].max()  # no 1 há vazão, e não nível; o solo mais raso da região dá mais cheia
+    r = pv.grava(str(tmp_path), m, DIAS, mm, *a, usadas); assert "nivel_do_guaiba_m" not in r and len(r["reguas"]) == 2

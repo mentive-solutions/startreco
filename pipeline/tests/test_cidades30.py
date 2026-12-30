@@ -93,6 +93,7 @@ def test_malha_guardada_nao_baixa_de_novo(tmp_path, monkeypatch):
         pedidos.append(url); return type("R", (), dict(json=lambda self: f(n)))()
     monkeypatch.setattr(previsao_30m, "busca", responde); arq = str(tmp_path / "m" / "rs.json")
     assert len(C.malha(arq)) == 497 and len(C.malha(arq)) == 497 and len(pedidos) == 1 and "estados/43" in pedidos[0]
+    assert len(C.malha(str(tmp_path / "m" / "41_42.json"), ["41", "42"])) == 497 and [p.split("estados/")[1][:2] for p in pedidos[1:]] == ["41", "42"]  # bacia em dois estados
     monkeypatch.setattr(previsao_30m, "busca", lambda *a: responde(*a, n=3))
     with pytest.raises(AssertionError, match="incompleta"):
         C.malha(str(tmp_path / "outra.json"))

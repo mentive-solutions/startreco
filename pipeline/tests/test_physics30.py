@@ -162,3 +162,12 @@ def test_faixas_usam_o_pixel_previsto_mais_perto():
         f[(d <= longe) & (sobe <= alto)] = np.maximum(f[(d <= longe) & (sobe <= alto)], k)
     f[prev] = p3.VERMELHO; meu = p3.faixas(prev, np.zeros_like(prev), chao, np.where(prev, 1.0, 0.0), passo); fora = meu != f
     assert (f > 0).mean() > 0.6 and (f == p3.LARANJA).any() and fora.mean() < 0.01  # só mudam ilhas pequenas, empates e arredondamento de 1 cm
+
+
+def test_calha_a_varzea_enche_do_alto_da_margem():
+    dem, d8, rio = _vale(); _, _, t = physics_30m.calcula(dem, d8, rio, G, np.full(dem.shape, 75, np.float32)); n = len(t["prox"]); qc = np.full(n, 100.0); c = dict(t, calha=np.array([0.5, 0.39, 6.0]))
+    alto = 0.5 * 100 ** 0.39; f = lambda x, q: float(p3.niveis(x, np.full(n, q), qc, 1.0)[1]); assert 3.0 < alto < 3.1
+    assert np.allclose(p3.altura_da_calha((0.5, 0.39, 2.0), np.array([0.0, 1.0, 100.0])), [0, 0.5, 2.0])  # o teto
+    assert f(c, 90.0) == 0 and f(c, 100.0) == 0 and 0 < f(c, 105.0) < alto  # até a cheia comum, nada; depois sobe rápido até a margem
+    q = [110.0, 200.0, 400.0, 1000.0]; h = [f(c, x) for x in q]; assert h[0] >= alto and h == sorted(h) and all(a > f(t, x) for a, x in zip(h, q))
+    k = np.arange(n); v = p3.volume_ate(t["curva"], np.full(n, 2.34)); assert np.allclose(p3.nivel_do_volume(t["curva"], v)[1:], 2.34, atol=1e-3) and (p3.volume_ate(t["curva"], np.full(n, 99.0)) == t["curva"][:, -1]).all()
