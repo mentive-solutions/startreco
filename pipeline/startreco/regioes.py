@@ -25,6 +25,7 @@ class Regiao:
     anadem: tuple = ("22J",)  # quadros do ANADEM (zona e faixa UTM), na ordem de preferência
     # mapa (physics30.py e validate_30m.py)
     calha: tuple = None       # (a, b, teto): altura da calha acima do rio do relevo, em m, a x cheia comum^b até o teto; None: zero
+    corregos: float = None    # km² de bacia a partir dos quais um córrego entra no mapa, no máximo em laranja; None: só os rios (10 km²)
     unet: bool = True         # a U-Net, treinada no Guaíba, vale aqui? Se não, o mapa é o da física em toda a bacia
     risco: dict = field(default_factory=dict)    # {cidade: (zip, arquivo dentro dele)}: áreas de risco mapeadas pelo Serviço Geológico (rigeo.sgb.gov.br)
     figuras: dict = field(default_factory=dict)  # nome: caixa W S E N das figuras de conferência
@@ -91,6 +92,7 @@ CHOPIM = Regiao(
     # estudo de Farias e Mendonça (2019), HEC-RAS com curvas de nível de 1 m: a água no centro a 544 m na cheia de 2 anos e a 545,5 m na de
     # 10. O expoente é o da literatura (Moody e Troutman, 2002)
     calha=(0.73, 0.39, 6.0),
+    corregos=0.5,  # dois dos oito setores de risco de Beltrão ficam em córregos de 0,7 e 1,7 km²
     risco={"Francisco Beltrão": ("https://rigeo.sgb.gov.br/bitstreams/9261d4b4-c0ea-40b7-815d-705e1a5d4e0e/download", "Shapes/PR_FB_SR_CPRM_atualizado.shp")},  # handle doc/20126
     unet=False,  # ela só conhece a planície e os vales do Guaíba: aqui apagaria 90% da área que alaga em Beltrão
     figuras={"francisco_beltrao": (-53.13, -26.16, -52.97, -26.00), "marmeleiro": (-53.08, -26.20, -52.96, -26.10), "pato_branco": (-52.76, -26.30, -52.58, -26.14)},

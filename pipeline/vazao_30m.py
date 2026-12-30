@@ -126,7 +126,7 @@ def recorta(t, alvo):
     for k in range(1, len(usa)):
         usa[k] |= t["prox"][k] > 0 and usa[t["prox"][k]]
     usa[0] = True; novo = np.cumsum(usa) - 1; p = t["prox"][usa]
-    return {**{k: v[usa] for k, v in t.items() if k not in ("curva", "calha")}, "prox": np.where(usa[p], novo[p], 0)}, novo[alvo]
+    return {**{k: v[usa] for k, v in t.items() if k not in ("curva", "calha", "rios")}, "prox": np.where(usa[p], novo[p], 0)}, novo[alvo]
 
 
 def kge(m, o):

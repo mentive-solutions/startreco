@@ -14,12 +14,16 @@ com estas diferenças:
    quando o rio principal ou o lago sobe.
 7. Calha (opcional, por região): num rio encaixado, a cheia comum já corre metros acima do nível que o relevo mostra. A várzea
    então começa a encher dessa altura, e não do rio.
+8. Córregos (opcional, por região): quem tem menos bacia que um rio entra numa camada à parte, com barreira, trechos e água só dele.
+   O mapa dos rios não muda. Um córrego enche em uma ou duas horas, com chuva que a conta por dia não vê bem: ele diz onde pode
+   alagar, e por isso para no laranja.
 """
 import numba
 import numpy as np
 from . import vazao30
 
 HMAX = 20.0       # m, altura máxima considerada acima do rio
+HMAX_CORREGO = 5.0  # m, o mesmo para os córregos: em 30 anos de chuva no Chopim, a água deles não passou de 3,8 m
 MIN_DEPTH = 0.30  # m, lâmina mínima
 PASSO_M = 0.1     # m, degrau da barreira e da curva cota × volume
 MAX_KM = 5.0      # comprimento máximo de um trecho
@@ -30,6 +34,7 @@ CALHA_RAMPA = 0.1  # a água chega ao alto da calha entre a cheia comum e uma va
 LAGO_MARGEM = 1.0  # m acima da cheia comum em que o lago passa a alagar tudo que fica abaixo do nível dele
 AMARELO, LARANJA, VERMELHO = 1, 2, 3  # faixas do mapa: chance baixa (fique de olho), chance alta, alagamento previsto
 FAIXAS = {AMARELO: (500.0, 5.0), LARANJA: (200.0, 1.5), VERMELHO: (60.0, 0.0)}  # até quantos metros da previsão e acima da água dela
+TETO_CORREGO = LARANJA  # a cor mais forte que a água de um córrego dá
 SEM_PERTO, SEM_CHAO_CM = 32767, 1 << 30
 ILHA_PX = 100     # ~8 ha: pedaço seco deste tamanho, todo cercado por alagamento, conta como alagado
 
@@ -256,10 +261,26 @@ def volume_ate(curva, h):
     return curva[i, k] + (curva[i, k + 1] - curva[i, k]) * (x - k)
 
 
+def pico_do_dia(area_km2):
+    """Quantas vezes o pico da cheia passa da média do dia (Fuller, 1914): 3,7 num córrego de 1 km² e 2,3 num de 10."""
+    return 1 + 2.66 * np.maximum(area_km2, 0.1) ** -0.3
+
+
+def inclinacao_dos_corregos(prox, km, alto, baixo, km_min=2.0):
+    """Inclinação (m/m) de cada trecho de córrego, do ponto mais alto dele até km_min abaixo ou até o rio. alto e baixo: m, leito nas pontas."""
+    fim = np.arange(len(prox)); dist = np.asarray(km, np.float64).copy()
+    for _ in range(12):
+        anda = (dist < km_min) & (prox[fim] > 0)
+        fim = np.where(anda, prox[fim], fim); dist = np.where(anda, dist + km[fim], dist)
+    return np.maximum(alto - baixo[fim], 0) / np.maximum(dist, 0.1) / 1000.0
+
+
 def niveis(t, q, q_comum, fator, com_remanso=True):
     """Altura da água por trecho. t: tabela do physics_30m.py; q e q_comum: vazão do dia e da cheia comum (m³/s;
     nos lagos, o nível em m), do vazao30.vazao; fator: quanto a água da várzea anda mais devagar que 1 m/s num rio que cai 1 m por km (calibrado no validate_30m.py)."""
     q, q_comum = np.nan_to_num(np.asarray(q, np.float64)), np.nan_to_num(np.asarray(q_comum, np.float64))
+    if "pico" in t:  # nos córregos a cheia dura horas: vale o pico, e não a média do dia
+        q, q_comum = q * t["pico"], q_comum * t["pico"]
     V = 1000.0 * fator * np.maximum(q - q_comum, 0) / vazao30.velocidade_na_varzea(t)
     if "calha" in t:
         V = np.where(V > 0, V + volume_ate(t["curva"], altura_da_calha(t["calha"], q_comum) * np.clip((q / np.maximum(q_comum, 1e-9) - 1) / CALHA_RAMPA, 0, 1)), 0.0)
@@ -321,6 +342,20 @@ def _pinta(prevista, chao, lamina, alto, largo, dist, sobe):
                     if melhor <= dist[f] ** 2 and h <= sobe[f]:
                         out[i, j] = f + 1
     return out
+
+
+def junta_corregos(rios, corregos):
+    """O mapa final: o dos rios e, onde ele for mais fraco, o dos córregos, que não passa do TETO_CORREGO."""
+    return np.maximum(rios, np.minimum(corregos, TETO_CORREGO))
+
+
+def mapa(h, camadas, pode, agua, chao, passo):
+    """Faixas do mapa a partir do nível h de cada trecho. camadas: (barreira, trecho) dos rios e, se houver, dos córregos; pode: onde a
+    suscetibilidade deixa prever; o resto, como em faixas."""
+    f = []
+    for B, R in camadas:
+        lam = profundidade(B, R, h); f.append(faixas((lam >= MIN_DEPTH) & pode & ~agua, agua, chao, lam, passo))
+    return f[0] if len(f) == 1 else junta_corregos(*f)
 
 
 def faixas(prevista, agua, chao, lamina, passo):

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 import export_areas, validate_30m, vazao_30m
-from startreco import io, regioes, sources30, vazao30
+from startreco import hydro30, io, regioes, sources30, vazao30
 from startreco.grid import BLOCO, Grid
 
 TODAS = pytest.mark.parametrize("r", regioes.REGIOES.values(), ids=list(regioes.REGIOES))
@@ -20,6 +20,7 @@ def test_cadastro_coerente(r):
     cw, cs, ce, cn = r.chuva; assert ce - cw >= 2 and cn - cs >= 2 and all(cw <= lon <= ce and cs <= lat <= cn for _, lat, lon, _ in r.postos.values())
     assert set(sum(r.pares, ())) | set(r.rio_acima) | set(r.pesos) <= set(r.postos) and r.evento in r.eventos and bool(r.lago) == bool(r.regua) == bool(r.rio_acima)
     assert set(r.param or {}) | set(r.faixas) <= set(vazao30.PARAM) and all(r.param[k] >= lo and r.param[k] <= hi for k, (lo, hi) in r.faixas.items())
+    assert r.corregos is None or 0.1 <= r.corregos < hydro30.STREAM_KM2
     assert all(uf.isdigit() and len(uf) == 2 for uf in r.estados) and all(c[:2] in r.estados and len(c) == 7 for c in r.exemplos.values())
 
 
@@ -31,7 +32,7 @@ def test_pastas_da_regiao(monkeypatch):
 
 def _tabela():
     return dict(prox=np.array([0, 0, 1, 2]), area_km2=np.array([0, 300.0, 200.0, 100.0]), lon=np.array([0, -53.0, -53.1, -53.2]), lat=np.array([0, -26.0, -26.0, -26.0]),
-                curva=np.zeros((4, 201)), calha=np.array([0.73, 0.39, 6.0]))
+                curva=np.zeros((4, 201)), calha=np.array([0.73, 0.39, 6.0]), rios=np.int64(4))
 
 
 def test_sem_lago_so_ha_postos():

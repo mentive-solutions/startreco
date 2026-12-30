@@ -171,3 +171,33 @@ def test_calha_a_varzea_enche_do_alto_da_margem():
     assert f(c, 90.0) == 0 and f(c, 100.0) == 0 and 0 < f(c, 105.0) < alto  # até a cheia comum, nada; depois sobe rápido até a margem
     q = [110.0, 200.0, 400.0, 1000.0]; h = [f(c, x) for x in q]; assert h[0] >= alto and h == sorted(h) and all(a > f(t, x) for a, x in zip(h, q))
     k = np.arange(n); v = p3.volume_ate(t["curva"], np.full(n, 2.34)); assert np.allclose(p3.nivel_do_volume(t["curva"], v)[1:], 2.34, atol=1e-3) and (p3.volume_ate(t["curva"], np.full(n, 99.0)) == t["curva"][:, -1]).all()
+
+
+def _corrego():
+    """O vale do rio com um córrego na coluna 30, que desce 10 cm por linha até ele."""
+    dem, d8, rio = _vale(); lin, col = np.mgrid[:G.height, :G.width]; cima = lin < 20
+    dem = np.where(cima, 10 + np.abs(col - 30) / 5 + (20 - lin) * 0.1, dem).astype(np.float32); d8 = np.where(cima, np.where(col < 30, 1, np.where(col > 30, 16, 4)), d8).astype(np.uint8)
+    return dem, d8, rio, np.where(cima & (col == 30), 1.0, 0.001)
+
+
+def test_corregos_sao_uma_camada_a_parte():
+    dem, d8, rio, acc = _corrego(); cn = np.full(dem.shape, 75, np.float32); tudo = np.ones(dem.shape, bool); B, R, t = physics_30m.calcula(dem, d8, rio, G, cn); n = len(t["prox"])
+    Bc, Rc, c = physics_30m.corregos(dem, d8, acc, rio, tudo, 0.5, G, cn, n); j = physics_30m.com_corregos(t, c)
+    assert set(np.unique(Rc)) == {0, n} and (Bc[:20, 30] == 0).all() and (Rc[:20, 30] == n).all() and (Rc[20:] == 0).all() and (Bc[Rc == 0] == p3.SEM_B).all()
+    assert Bc[5, 35] == pytest.approx(100, abs=3) and c["prox"].tolist() == [0] and c["incl"][0] == pytest.approx(0.1 / 30.9, rel=0.1)
+    assert int(j["rios"]) == n and len(j["prox"]) == n + 1 and all(np.array_equal(j[k][:n], v) for k, v in t.items()) and np.array_equal(vazao30.inclinacao(j)[:n], vazao30.inclinacao(t)) and (j["pico"][:n] == 1).all()
+    mm = np.full((200, n + 1), 80.0, np.float32); q, _ = vazao30.vazao(j, mm, 2.0); s, _ = vazao30.vazao(t, mm[:, :n], 2.0)
+    assert np.allclose(q[:, :n], s, rtol=1e-6) and q[-1, n] == pytest.approx((80 - 2 * vazao30.PARAM["evapo"]) / 86.4 * float(c["area_km2"][0]), rel=0.01)  # o rio não recebe a água duas vezes; o córrego leva a chuva da bacia dele
+    fora = tudo.copy(); fora[:, :40] = False; assert not physics_30m.corregos(dem, d8, acc, rio, fora, 0.5, G, cn, n)[1].any()  # só na bacia
+
+
+def test_corrego_usa_o_pico_do_dia():
+    assert p3.pico_do_dia(1.0) == pytest.approx(3.66) and p3.pico_do_dia(10.0) == pytest.approx(2.33, abs=0.01) and p3.pico_do_dia(300.0) < 1.5
+    dem, d8, rio = _vale(); B, R, t = physics_30m.calcula(dem, d8, rio, G, np.full(dem.shape, 75, np.float32)); n = len(t["prox"]); q, qc = np.full(n, 20.0), np.full(n, 10.0)
+    assert np.allclose(p3.niveis(dict(t, pico=np.full(n, 3.0)), q, qc, 1.0), p3.niveis(t, 3 * q, 3 * qc, 1.0)) and not p3.niveis(dict(t, pico=np.full(n, 3.0)), qc, qc, 1.0).any()
+
+
+def test_inclinacao_dos_corregos_vai_ate_o_rio():
+    # 3 -> 2 -> 1 -> rio, 1 km cada; o 4 é sozinho e tem 0,5 km
+    inc = p3.inclinacao_dos_corregos(np.array([0, 0, 1, 2, 0]), np.array([0, 1, 1, 1, 0.5]), np.array([0, 110.0, 130.0, 160.0, 105.0]), np.array([0, 100.0, 110.0, 130.0, 100.0]))
+    assert np.allclose(inc[1:], [0.010, 0.015, 0.025, 0.010])
