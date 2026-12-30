@@ -23,7 +23,7 @@ Conferência:
    precisam de atenção, porque as cheias extremas saem mais baixas sem as réguas.
 3. "Open-Meteo não respondeu" ou "falhas demais": a previsão do dia não sai e o site mantém a anterior. Rodar de novo à mão.
 
-O acesso do GitHub Actions ao servidor da ANA só pode ser conferido no primeiro run: até aqui ele foi testado do PC.
+O GitHub Actions alcança o servidor da ANA: em 30/12 vieram 6 dos 7 postos de vazão e a régua do Cais Mauá, com medidas até o dia anterior.
 
 ## Conferência de 27/12/2026 (executor)
 
@@ -72,8 +72,17 @@ chuvosa. Ainda é muito para um alerta: a previsão segue provisória até a val
 - Lighthouse: Chrome estável pelo `browser-actions/setup-chrome`, `--headless=new`, espera de 60 s e os
   logs de `.lighthouseci` no artefato, para ver o motivo se o Run #1 falhar de novo.
 
+## Atraso dos horários marcados (visto em 30/12/2026)
+
+O GitHub não garante a hora do `cron`. O `forecast`, marcado para as 09h00 UTC, começou às 15h37, 15h59, 19h56 e 17h03 UTC de 26 a 29/12: de 6,6 a
+10,9 horas de atraso. O `previsao30` tende a atrasar igual. Enquanto a previsão do dia não sai, a página mostra a de ontem, com aviso. Quem
+precisar dela mais cedo roda à mão: Actions → `previsao30` → Run workflow.
+
 ## Checklist diário
 
-1. Actions → `forecast`: o run das 06h passou? Se falhou com "Open-Meteo falhou 6 vezes", rodar de novo à mão.
+1. Actions → `forecast`: o run do dia passou (marcado para as 06h, costuma sair à tarde)? Se falhou com "Open-Meteo falhou 6 vezes", rodar de novo à mão.
 2. `forecast-latest/manifest.json`: `generated_at` de hoje, 16 dias, `provisional` e `provisional_reason`.
-3. Site: a linha do tempo começa hoje e o aviso de camada provisória aparece enquanto `provisional` for true.
+3. `nacional.html`: a linha do tempo começa hoje e o aviso de camada provisória aparece enquanto `provisional` for true.
+4. Actions → `previsao30`: o run do dia passou (marcado para as 05h40), sem aviso no resumo por cidade?
+5. Página inicial: a frase com o número de cidades com alagamento previsto aparece, sem aviso de previsão atrasada. Abra a cidade mais atingida e
+   confira se os km² do pior dia são os da lista.

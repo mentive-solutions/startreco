@@ -1,11 +1,14 @@
-# Estado técnico do StarTreco (29/12/2026)
+# Estado técnico do StarTreco (30/12/2026)
 
 Registro do que existe, para o relatório final do projeto. Repositório: https://github.com/mentive-solutions/startreco. Site:
-https://mentive-solutions.github.io/startreco/. Plano: Notion, MENTIVE - StarTreco > Plano v2.
+https://mentive-solutions.github.io/startreco/. Planos: Notion, MENTIVE - StarTreco > Plano v2 (previsão nacional) e Plano v3 (30 m).
+
+Desde a Fase 6 do Plano v3, a página inicial é a previsão por cidade a 30 m, na região do Guaíba: ver "Reconstrução a 30 m", abaixo. As seções
+daqui até lá são da previsão nacional a 0,9 km, que continua saindo todo dia e fica em `nacional.html`.
 
 ## Resumo em cinco linhas
 
-- O site está no ar com mapa do Brasil, busca de estado e município, linha do tempo de 16 dias, painel da
+- A página nacional está no ar com mapa do Brasil, busca de estado e município, linha do tempo de 16 dias, painel da
   região e camada de ameaça de inundação por dia, gerada todo dia pelas Actions.
 - O modelo em uso é a U-Net `unet-v2` (1,94 M parâmetros) seguida da camada física (SCS, volume por trecho,
   barreira, lâmina mínima de 30 cm).
@@ -112,9 +115,9 @@ critério de pronto da anterior cumprido e registrado aqui. O site e a previsão
 | 1. Dados estáticos a 30 m da RH Guaíba | critério cumprido em 29/12/2026 (PR 2, na `main`) |
 | 2. Rótulos de cheia | critério cumprido em 29/12/2026 (PR 3, na `main`) |
 | 3. Retreino e validação | critério cumprido em 29/12/2026 (PR 4, na `main`) |
-| 4. Pacotes de área e motor do Prever | critério cumprido em 29/12/2026 (branch `fase4-pacotes-motor`) |
-| 5. Novo fluxo do site | a fazer |
-| 6. Testes e publicação | a fazer |
+| 4. Pacotes de área e motor do Prever | critério cumprido em 29/12/2026 (PR 5, na `main`) |
+| 5. Novo fluxo do site | critério cumprido em 30/12/2026 (PR 6, na `main`) |
+| 6. Testes e publicação | pronta na branch `fase6-publicacao`; o critério se cumpre com o merge |
 
 ### Fase 0 - Ambiente (29/12/2026)
 
@@ -400,8 +403,8 @@ mão. Sem ela, o `previsao30` só avisa e o site sai como antes. Passo a passo e
 
 ### Fase 5 - Novo fluxo do site (30/12/2026)
 
-`web/prever.html`: Brasil > estado > cidade, com o mapa travado > Prever > resultado de 10 dias na cidade inteira. A página inicial continua a
-mesma: só troca na Fase 6.
+Brasil > estado > cidade, com o mapa travado > Prever > resultado de 10 dias na cidade inteira. Nasceu em `web/prever.html` e virou a página inicial
+na Fase 6.
 
 | Critério de pronto | Medida |
 | --- | --- |
@@ -468,6 +471,36 @@ A pessoa veria a cidade em alerta e, ao entrar, um mapa vazio. Por decisão do B
 cheia comum. Às 21h36, com a chuva atualizada, nenhum trecho passava de 50 cm. Não é defeito: rodar de novo no PC às 21h42 deu exatamente os
 mesmos níveis do GitHub. A página avisa que o mapa muda junto com a chuva.
 
+### Fase 6 - Testes e publicação (30/12/2026)
+
+| Critério de pronto | Situação |
+| --- | --- |
+| Testes do pipeline: grade de 30 m, rótulos, exportação e paridade da física | 131 passam: `test_static30.py`, `test_labels_cheias.py`, `test_areas30.py`, `test_motor_js.py` e os demais |
+| Testes do site no computador e no celular, com todos os estados do fluxo, o Voltar e o endereço | 54 passam; no `prever.spec.js` são 17 em cada aparelho |
+| Página nova no Lighthouse | acessibilidade 100 na página inicial, no resultado e na nacional; desempenho no celular simulado: 79, 80 e 90 |
+| Fluxo novo na página inicial | na branch; vai ao ar com o merge |
+| Tudo verde na `main` | a conferir depois do merge |
+
+O que mudou nos endereços:
+
+| Endereço | Página |
+| --- | --- |
+| `/` | previsão por cidade a 30 m (`index.html`) |
+| `/nacional.html` | a página inicial antiga: previsão nacional, linha do tempo de 16 dias |
+| `/navegar.html` | previsão nacional por estado, região e cidade, resumo de 10 dias |
+| `/prever.html` | só leva para `/`, com o caminho que vem depois do `#`: os links já compartilhados continuam valendo |
+
+- As duas páginas nacionais avisam que, na região do Guaíba, vale a previsão por cidade, porque as duas podem discordar.
+- O Lighthouse usa os arquivos de Campo Bom dos testes (`npm run lighthouse:site`), para examinar também a tela de resultado. O `?tela=resultado` no
+  endereço não muda nada na página: sem ele, o Lighthouse junta as duas telas e fica com a melhor nota.
+- Os workflows de produção não mudaram. No `web-tests`, o resumo passou a dizer de qual página é cada nota.
+
+**Primeira previsão no ar (30/12, 09h20).** O `previsao30` levou cerca de 1 min 10 s, 22 s deles no resumo por cidade. A ANA respondeu para o GitHub: 6 dos 7
+postos de vazão e a régua do Cais Mauá, até o dia anterior. Havia alagamento previsto em 8 das 248 cidades, na região do Vacacaí e do Jacuí; em São
+Gabriel, 10,9 km² em 31/12. Resumo e página deram o mesmo dia nas 8 e os mesmos km² em 7; na outra, a diferença é de arredondamento. O Open-Meteo
+somava 163 mm em São Gabriel de 25 a 30/12, 104 deles nos dois últimos dias. O Vacacaí não tem posto próprio entre os usados: quem corrige a conta
+dele é a régua do Jacuí em Passo São Lourenço, que mede também a água de outros rios. Falta comparar a previsão com o que aconteceu.
+
 ### Fontes a 30 m e licenças
 
 O que o projeto publica (decisão do Bryam em 29/12): nada com uso comercial, para ninguém cobrar por algo que pode salvar
@@ -501,6 +534,8 @@ dele é publicado.
 
 ### Cuidados para as próximas fases
 
+- O GitHub atrasa os horários marcados: de 26 a 29/12 o `forecast` saiu de 6,6 a 10,9 horas depois da hora. De manhã, a página costuma mostrar a
+  previsão de ontem, com aviso. Detalhes em `docs/operacao.md`.
 - O workflow `forecast` usa a Release `model-*` mais recente. O modelo de 30 m precisa de outro prefixo de tag,
   senão entra na previsão nacional.
 - Quem mudar uma conta do mapa em `areas30.py` ou `physics30.py` muda também o `web/src/motor/fisica.js`: o `test_motor_js.py` compara os
@@ -572,3 +607,5 @@ dele é publicado.
 - [`validation-v2`](https://github.com/mentive-solutions/startreco/releases/tag/validation-v2)
 - [`validate-latest`](https://github.com/mentive-solutions/startreco/releases/tag/validate-latest)
 - [`forecast-latest`](https://github.com/mentive-solutions/startreco/releases/tag/forecast-latest)
+- [`areas30-v1`](https://github.com/mentive-solutions/startreco/releases/tag/areas30-v1)
+- [`previsao30-latest`](https://github.com/mentive-solutions/startreco/releases/tag/previsao30-latest)
