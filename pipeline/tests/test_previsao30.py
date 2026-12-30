@@ -105,3 +105,9 @@ def test_regiao_sem_lago_com_ajuste_e_nomes_proprios(tmp_path):
     mm = np.full((len(DIAS), 2), 2.0); mm[-9:-7] = 120; nada = (np.full((20, 2), np.nan), np.full(20, np.nan)); a = pv.preve(m, DIAS, mm, *nada); b = pv.preve({k: v for k, v in m.items() if k != "param"}, DIAS, mm, *nada)
     assert a[0][:, 1].max() > 100 and a[0][:, 5].max() > 1.2 * b[0][:, 5].max()  # no 1 há vazão, e não nível; o solo mais raso da região dá mais cheia
     r = pv.grava(str(tmp_path), m, DIAS, mm, *a, usadas); assert "nivel_do_guaiba_m" not in r and len(r["reguas"]) == 2
+
+
+def test_corregos_ficam_fora_das_medias_dos_rios(tmp_path):
+    m = motor(); m["q_comum"][6:] = 5; m.update(rios=6, incl=np.full(8, 1e-3), pico=np.where(np.arange(8) < 6, 1.0, 3.0), prox=np.array([0, 0, 1, 2, 3, 4, 0, 0]), peso=np.where(np.arange(8)[:, None] < 6, [1.0, 0.0], [0.0, 1.0]).astype(np.float32))
+    mm = np.full((len(DIAS), 2), 2.0); mm[-9:-7, 1] = 150; q, h = pv.preve(m, DIAS, mm, np.full((20, 2), np.nan), np.full(20, np.nan)); r = pv.grava(str(tmp_path), m, DIAS, mm, q, h, [])
+    assert set(r["chuva"]["media_da_bacia_mm"]) == {2.0} and set(r["trechos_acima_da_cheia_comum"]) == {0} and max(r["corregos_acima_da_cheia_comum"]) == 2 and r["trechos"] == 8

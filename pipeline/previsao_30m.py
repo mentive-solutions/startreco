@@ -118,12 +118,13 @@ def preve(m, dias, mm, medida, nivel):
 
 
 def grava(out, m, dias, mm, q, h, usadas, agora=None):
-    os.makedirs(out, exist_ok=True); cm = areas30.niveis_cm(h); media = (mm @ m["peso"].T) @ m["local_km2"] / m["local_km2"].sum()
+    os.makedirs(out, exist_ok=True); cm = areas30.niveis_cm(h); n = int(m["rios"]) if "rios" in m else None  # depois do n vêm os córregos, que já estão na área dos rios
+    km2 = m["local_km2"][:n]; media = (mm @ m["peso"][:n].T) @ km2 / km2.sum()
     with open(f"{out}/niveis30.bin", "wb") as f:
         f.write(gzip.compress(cm.astype("<u2").tobytes(), 9, mtime=0))
     r = dict(gerado_em=(agora or dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"), versao=str(m["versao"]), arquivo="niveis30.bin", dias=[str(d) for d in dias[-DIAS:]], trechos=cm.shape[1], provisorio=True,
              chuva=dict(fonte="Open-Meteo", media_da_bacia_mm=[round(float(v), 1) for v in media[-DIAS:]]), reguas=usadas, **({"nivel_do_guaiba_m": [round(float(v), 2) for v in q[:, int(m["lago"])]]} if int(m["lago"]) else {}),
-             trechos_acima_da_cheia_comum=[int(v) for v in (cm[:, 1:] > 0).sum(1)])
+             trechos_acima_da_cheia_comum=[int(v) for v in (cm[:, 1:n] > 0).sum(1)], **({"corregos_acima_da_cheia_comum": [int(v) for v in (cm[:, n:] > 0).sum(1)]} if n else {}))
     with open(f"{out}/niveis30.json", "w", encoding="utf-8") as f:
         json.dump(r, f, ensure_ascii=False, indent=1)
     return r

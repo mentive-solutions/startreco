@@ -60,7 +60,7 @@ def quadro(areas, abre, r0, c0, niv, geometria):
     from rasterio.features import rasterize
     from rasterio.transform import from_origin
     g = areas["grade"]; t = np.zeros((len(niv), 4)); q = A.monta({k: v for k in A.ladrilhos_do_quadro(r0, c0) if (v := abre(*k)) is not None}, r0, c0)
-    cheio = niv[:, np.unique(q["trecho"])].max(1) >= ALTO_CM  # nos outros dias a água não chega a nenhum pixel do quadro
+    cheio = niv[:, np.unique([q[k] for k in ("trecho", "corrego") if k in q])].max(1) >= ALTO_CM  # nos outros dias a água não chega a nenhum pixel do quadro
     passo = A.passo_m(g["res"], g["norte"], r0); px = passo[0] * passo[1] / 1e6
     dentro = rasterize([geometria], out_shape=(A.AREA, A.AREA), transform=from_origin(g["oeste"] + c0 * g["res"], g["norte"] - r0 * g["res"], g["res"], g["res"]), dtype="uint8") > 0
     fora = dentro & (q["susc"][A.FOLGA:-A.FOLGA, A.FOLGA:-A.FOLGA] == A.FORA); dentro &= ~fora

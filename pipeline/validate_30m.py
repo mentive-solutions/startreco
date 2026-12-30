@@ -344,7 +344,8 @@ def risco(a):
         s = gpd.read_file(f"/vsizip/{arq}/{dentro}").to_crs("EPSG:4326"); s = s[s.TIPOLOGIA.str.startswith("Inund")]; w, so, e, n = s.total_bounds
         r0, r1, c0, c1 = g.window(w - 0.02, so - 0.02, e + 0.02, n + 0.02); rd = lambda x: rasterio.open(x).read(1, window=((r0, r1), (c0, c1))); m = g.res * 111320
         B, R, P, agua = rd(f"{a.fisica}/barreira.tif"), rd(f"{a.fisica}/trecho.tif"), rd(f"{a.susc}/susc.tif"), rd(f"{a.labels}/agua_{a.reg.nome}.tif") == 1; z = chao(rd(f"{a.static}/dem.tif"), rd(f"{a.static}/predios.tif"))
-        lam = physics30.profundidade(B, R, h); f = physics30.faixas((lam >= physics30.MIN_DEPTH) & (P >= round(cal["limiar"] * ESCALA)) & (P != 255) & ~agua, agua, z, lam, (m, m * np.cos(np.deg2rad((so + n) / 2))))
+        camadas = [(B, R)] + ([(rd(f"{a.fisica}/barreira_corrego.tif"), rd(f"{a.fisica}/corrego.tif"))] if a.reg.corregos else [])
+        f = physics30.mapa(h, camadas, (P >= round(cal["limiar"] * ESCALA)) & (P != 255), agua, z, (m, m * np.cos(np.deg2rad((so + n) / 2))))
         tr = Grid(west=g.west + c0 * g.res, north=g.north - r0 * g.res, res=g.res, width=c1 - c0, height=r1 - r0).transform
         cobre = lambda x: {k: round(float((f[x] >= v).mean()), 2) for k, v in (("vermelho", physics30.VERMELHO), ("com_laranja", physics30.LARANJA), ("com_amarelo", physics30.AMARELO))}
         pinta1 = lambda geo: rasterize(geo, out_shape=f.shape, transform=tr, dtype="uint8") > 0; todos = pinta1(s.geometry)

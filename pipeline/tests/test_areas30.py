@@ -11,17 +11,21 @@ from startreco import areas30 as A, physics30 as p3
 L = A.LADO
 
 
-def cena(n=5, seed=0):
-    """Grade de n x n ladrilhos com relevo, rios e suscetibilidade inventados."""
+def cena(n=5, seed=0, corregos=False):
+    """Grade de n x n ladrilhos com relevo, rios, suscetibilidade e, se pedir, a camada dos córregos, tudo inventado."""
     rng = np.random.default_rng(seed); liso = lambda s: (lambda v: (v - v.min()) / (v.max() - v.min()))(ndi.gaussian_filter(rng.normal(size=(n * L, n * L)), s))
     chao = np.rint(liso(20) * 300 + rng.normal(size=(n * L, n * L)) * 2).astype(int); trecho = np.where(chao < 200, 1 + 7 * (np.arange(n * L) // 90)[:, None] + 100 * (np.arange(n * L) // 130), 0)
     susc = np.rint(liso(12) * 250).astype(int); susc[chao < 40] = A.AGUA; susc[:, -30:] = A.FORA; chao[:40, :60] = A.SEM_CHAO; trecho[:40, :60] = 0
-    return dict(barreira=np.where(trecho > 0, np.maximum(chao - 40, 0) * 10 + rng.integers(0, 9, chao.shape), 0), chao=chao, trecho=trecho, susc=susc)
+    g = dict(barreira=np.where(trecho > 0, np.maximum(chao - 40, 0) * 10 + rng.integers(0, 9, chao.shape), 0), chao=chao, trecho=trecho, susc=susc)
+    if corregos:
+        c = np.where((liso(25) > 0.6) & (chao != A.SEM_CHAO), 2000 + np.arange(n * L)[:, None] // 70 + 30 * (np.arange(n * L) // 110), 0)
+        g.update(corrego=c, barreira_corrego=np.where(c > 0, np.maximum(chao - 90, 0) * 10, 0))
+    return g
 
 
 def corta(g, n=5, faltam=()):
-    s = lambda v, i, j: v[i * L:(i + 1) * L, j * L:(j + 1) * L]
-    return {(i, j): A.empacota(*(s(g[k], i, j) for k in ("barreira", "trecho", "chao", "susc"))) for i in range(n) for j in range(n) if (i, j) not in faltam}
+    s = lambda v, i, j: v[i * L:(i + 1) * L, j * L:(j + 1) * L]; dois = lambda i, j: tuple(s(g[k], i, j) for k in ("barreira_corrego", "corrego")) if "corrego" in g else None
+    return {(i, j): A.empacota(*(s(g[k], i, j) for k in ("barreira", "trecho", "chao", "susc")), dois(i, j)) for i in range(n) for j in range(n) if (i, j) not in faltam}
 
 
 def test_ladrilho_ida_e_volta():
@@ -30,9 +34,14 @@ def test_ladrilho_ida_e_volta():
     assert b == A.empacota(g["barreira"], g["trecho"], g["chao"], g["susc"])  # o mesmo dado dá o mesmo arquivo
 
 
-@pytest.mark.parametrize("r0,c0,ladrilhos", [(300, 411, 9), (276, 276, 9), (512, 700, 12), (500, 500, 16)])
-def test_quadro_montado_e_igual_a_grade(r0, c0, ladrilhos):
-    g = cena(); lad = corta(g); usa = A.ladrilhos_do_quadro(r0, c0); q = A.monta({k: A.abre(lad[k]) for k in usa}, r0, c0); F = A.FOLGA
+def test_ladrilho_com_corregos():
+    g = cena(1, corregos=True); b = corta(g, 1)[0, 0]; v = A.abre(b); assert set(v) == set(g) and all(np.array_equal(v[k], g[k]) for k in g) and (g["corrego"] > 0).mean() > 0.1
+    sem = A.abre(corta(cena(1), 1)[0, 0]); assert "corrego" not in sem  # região sem córregos: o formato de sempre
+
+
+@pytest.mark.parametrize("r0,c0,ladrilhos,corregos", [(300, 411, 9, False), (276, 276, 9, True), (512, 700, 12, False), (500, 500, 16, True)])
+def test_quadro_montado_e_igual_a_grade(r0, c0, ladrilhos, corregos):
+    g = cena(corregos=corregos); lad = corta(g); usa = A.ladrilhos_do_quadro(r0, c0); q = A.monta({k: A.abre(lad[k]) for k in usa}, r0, c0); F = A.FOLGA
     s = (slice(r0 - F, r0 + A.AREA + F), slice(c0 - F, c0 + A.AREA + F)); assert all(np.array_equal(q[k], g[k][s]) for k in g)
     assert len(usa) == ladrilhos
 
@@ -50,6 +59,14 @@ def test_previsao_do_quadro_e_a_da_grade_inteira():
     lam = np.where(g["trecho"] > 0, 900 - g["barreira"], 0); prev = (lam >= 30) & (g["susc"] >= 60) & (g["susc"] <= 250)
     t = p3.faixas(prev, g["susc"] == A.AGUA, np.where(g["chao"] == A.SEM_CHAO, np.nan, g["chao"] / 10), np.maximum(lam, 0) / 100, passo)[r0:r0 + A.AREA, c0:c0 + A.AREA]
     assert all((f == k).mean() > 0.01 for k in (1, 2, 3)) and (f != t).mean() < 1e-4  # só ilha seca que sai pela folga
+
+
+def test_corrego_para_no_laranja_e_nao_mexe_no_rio():
+    g = cena(corregos=True); lad = corta(g); r0, c0 = 300, 411; q = A.monta({k: A.abre(lad[k]) for k in A.ladrilhos_do_quadro(r0, c0)}, r0, c0); passo = (30.92, 26.65)
+    rio, fio = np.zeros((2, g["corrego"].max() + 1), np.uint16); rio[:2000] = 700; fio[2000:] = 600; f = lambda n, x=q: A.preve(x, n, 60, passo); so = {k: v for k, v in q.items() if "corrego" not in k}
+    a, b, ab = f(rio), f(fio), f(rio + fio); assert np.array_equal(a, f(rio, so)) and (a == p3.VERMELHO).any() and not f(fio, so).any()
+    assert b.max() == p3.LARANJA and all((b == k).mean() > 0.01 for k in (1, 2))  # a água só do córrego nunca dá vermelho
+    assert np.array_equal(ab, np.maximum(a, b)) and np.array_equal(ab == p3.VERMELHO, a == p3.VERMELHO)
 
 
 def test_niveis_em_centimetros():

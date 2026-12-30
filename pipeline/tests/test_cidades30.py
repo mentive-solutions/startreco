@@ -98,3 +98,11 @@ def test_malha_guardada_nao_baixa_de_novo(tmp_path, monkeypatch):
     with pytest.raises(AssertionError, match="incompleta"):
         C.malha(str(tmp_path / "outra.json"))
     assert not (tmp_path / "outra.json").exists()
+
+
+def test_cidade_so_com_corrego_cheio():
+    from test_areas30 import cena, corta
+    g = cena(corregos=True); lad = corta(g); ar = dict(grade=dict(oeste=-53.5, norte=-25.3, res=1 / 3600), regras=dict(limiar=60)); niv = np.zeros((2, g["corrego"].max() + 1), np.uint16); niv[1, 2000:] = 600
+    abre = lambda i, j: A.abre(lad[i, j]) if (i, j) in lad else None; w, n, e, s = -53.5 + 411 / 3600, -25.3 - 300 / 3600, -53.5 + 923 / 3600, -25.3 - 812 / 3600
+    t, _ = C.quadro(ar, abre, 300, 411, niv, dict(type="Polygon", coordinates=[[[w, n], [e, n], [e, s], [w, s], [w, n]]]))
+    assert not t[0].any() and t[1, 3] == 0 and t[1, 2] > 1 and t[1, 1] > 1  # laranja e amarelo, sem vermelho

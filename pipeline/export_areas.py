@@ -50,16 +50,19 @@ def ladrilhos(a):
     from scipy import ndimage as ndi
     L, F = A.LADO, A.FOLGA; os.makedirs(f"{a.out}/l", exist_ok=True); H, W = a.reg.grid.height, a.reg.grid.width
     rd = lambda p: io.load(p); B, R, P = rd(f"{a.fisica}/barreira.tif"), rd(f"{a.fisica}/trecho.tif"), rd(f"{a.susc}/susc.tif")
-    P[rd(f"{a.labels}/agua_{a.reg.nome}.tif") == 1] = A.AGUA; lim = limiar(a); R[(P < lim) | (P > 250)] = 0  # onde o modelo nunca prevê alagamento, o pacote não leva a barreira
+    P[rd(f"{a.labels}/agua_{a.reg.nome}.tif") == 1] = A.AGUA; lim = limiar(a); nunca = (P < lim) | (P > 250); R[nunca] = 0  # onde o modelo nunca prevê alagamento, o pacote não leva a barreira
+    Bc, Rc = (rd(f"{a.fisica}/barreira_corrego.tif"), rd(f"{a.fisica}/corrego.tif")) if a.reg.corregos else (None, None); alcance = R > 0
+    if a.reg.corregos:
+        Rc[nunca] = 0; alcance |= Rc > 0
     bacia = rd(f"{a.static}/bacia.tif") > 0; z = chao(rd(f"{a.static}/dem.tif"), rd(f"{a.static}/predios.tif"))
     lista = [(r, c) for r in range(math.ceil(H / L)) for c in range(math.ceil(W / L)) if bacia[r * L:(r + 1) * L, c * L:(c + 1) * L].any()]
 
     def um(rc):
         r, c = rc[0] * L, rc[1] * L; r0, c0 = max(r - F, 0), max(c - F, 0); q = (slice(r, r + L), slice(c, c + L))
-        perto = ndi.binary_dilation(R[r0:r + L + F, c0:c + L + F] > 0, np.ones((3, 3)), F)[r - r0:r - r0 + L, c - c0:c - c0 + L]  # onde uma faixa pode chegar
+        perto = ndi.binary_dilation(alcance[r0:r + L + F, c0:c + L + F], np.ones((3, 3)), F)[r - r0:r - r0 + L, c - c0:c - c0 + L]  # onde uma faixa pode chegar
         v = z[q]; dm = np.where(perto & np.isfinite(v), np.rint(np.nan_to_num(v) * 10), A.SEM_CHAO).astype(np.int32)
         folga = lambda m, x: m if m.shape == (L, L) else np.pad(m, ((0, L - m.shape[0]), (0, L - m.shape[1])), constant_values=x)
-        d = A.empacota(folga(B[q], 0), folga(R[q], 0), folga(dm, A.SEM_CHAO), folga(P[q], A.FORA))
+        d = A.empacota(folga(B[q], 0), folga(R[q], 0), folga(dm, A.SEM_CHAO), folga(P[q], A.FORA), (folga(Bc[q], 0), folga(Rc[q], 0)) if a.reg.corregos else None)
         with open(f"{a.out}/l/{rc[0]}_{rc[1]}.bin", "wb") as f:
             f.write(d)
         return len(d)
@@ -144,8 +147,8 @@ def conferir(a, sorteados=60, margem=150):
         lat = G.north - (r0 + A.AREA / 2) * G.res; passo = A.passo_m(G.res, G.north, r0); f = A.preve(A.monta({k: A.abre(v) for k, v in d.items()}, r0, c0), cm, ar["regras"]["limiar"], passo)
         L = A.AREA + 2 * M; le = lambda p, v: rasterio.open(p).read(1, window=Window(c0 - M, r0 - M, L, L), boundless=True, fill_value=v)
         B, R, P, agua = le(f"{a.fisica}/barreira.tif", 65535), le(f"{a.fisica}/trecho.tif", 0), le(f"{a.susc}/susc.tif", 255), le(f"{a.labels}/agua_{a.reg.nome}.tif", 0) == 1
-        z = chao(le(f"{a.static}/dem.tif", np.nan), le(f"{a.static}/predios.tif", 0)); lam = physics30.profundidade(B, R, n)
-        g = physics30.faixas((lam >= physics30.MIN_DEPTH) & (P >= ar["regras"]["limiar"]) & (P <= 250) & ~agua, agua, z, lam, passo)[M:-M, M:-M]
+        z = chao(le(f"{a.static}/dem.tif", np.nan), le(f"{a.static}/predios.tif", 0)); camadas = [(B, R)] + ([(le(f"{a.fisica}/barreira_corrego.tif", 65535), le(f"{a.fisica}/corrego.tif", 0))] if a.reg.corregos else [])
+        g = physics30.mapa(n, camadas, (P >= ar["regras"]["limiar"]) & (P <= 250), agua, z, passo)[M:-M, M:-M]
         bacia = le(f"{a.static}/bacia.tif", 0)[M:-M, M:-M] > 0
         return nome, float((f == g)[bacia].mean()), sum(map(len, d.values())) / 1e6, float((g > 0).mean())
     with ThreadPoolExecutor(8) as ex:

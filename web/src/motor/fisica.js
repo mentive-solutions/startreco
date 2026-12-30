@@ -10,7 +10,7 @@ export const N = AREA + 2 * FOLGA;
 export const AGUA = 254, SEM_CHAO = 32000;
 export const NADA = 0, AMARELO = 1, LARANJA = 2, VERMELHO = 3;
 export const DENTRO = 0x40000000, SEM = 0x80000000; // marcas de empilha: é do município; fora da bacia, sem previsão
-const VERSAO = 1, FORA = 255, SEM_PERTO = 32767, Q = LADO * LADO;
+const VERSAO = 1, COM_CORREGOS = 2, FORA = 255, SEM_PERTO = 32767, Q = LADO * LADO;
 
 // ---------- ladrilho ----------
 function camada(b, i) {
@@ -24,16 +24,17 @@ function camada(b, i) {
   return a;
 }
 
-/** Abre um ladrilho já descomprimido (Uint8Array): barreira (cm), chao (dm), trecho (número global) e susc (0 a 250). */
+/** Abre um ladrilho já descomprimido (Uint8Array): barreira (cm), chao (dm), trecho (número global) e susc (0 a 250).
+ *  Na região com córregos, também barreira_corrego e corrego, a camada deles. */
 export function abre(b) {
-  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  if (String.fromCharCode(...b.subarray(0, 4)) !== 'ST30' || v.getUint16(4, true) !== VERSAO) throw new Error('Pacote de área em formato desconhecido.');
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), versao = b.length > 8 ? v.getUint16(4, true) : 0;
+  if (String.fromCharCode(...b.subarray(0, 4)) !== 'ST30' || (versao !== VERSAO && versao !== COM_CORREGOS)) throw new Error('Pacote de área em formato desconhecido.');
   const n = v.getUint16(6, true), i = 8 + 4 * n;
-  if (b.length !== i + 6 * Q) throw new Error('Pacote de área incompleto.');
+  if (b.length !== i + (versao === COM_CORREGOS ? 9 : 6) * Q) throw new Error('Pacote de área incompleto.');
   const ids = Int32Array.from({ length: n }, (_, k) => v.getInt32(8 + 4 * k, true));
-  const trecho = new Int32Array(Q);
-  for (let p = 0; p < Q; p++) trecho[p] = ids[b[i + 4 * Q + p]];
-  return { barreira: camada(b, i), chao: camada(b, i + 2 * Q), trecho, susc: b.slice(i + 5 * Q, i + 6 * Q) };
+  const numeros = (de) => Int32Array.from({ length: Q }, (_, p) => ids[b[de + p]]);
+  const l = { barreira: camada(b, i), chao: camada(b, i + 2 * Q), trecho: numeros(i + 4 * Q), susc: b.slice(i + 5 * Q, i + 6 * Q) };
+  return versao === COM_CORREGOS ? { ...l, barreira_corrego: camada(b, i + 6 * Q), corrego: numeros(i + 8 * Q) } : l;
 }
 
 // ---------- quadro ----------
@@ -49,6 +50,7 @@ export function ladrilhosDoQuadro(r0, c0) {
 /** Junta os ladrilhos (lista de [linha, coluna, abre(...)]) num quadro com folga. O que falta é terra fora da bacia. */
 export function monta(ladrilhos, r0, c0) {
   const q = { barreira: new Int32Array(N * N), chao: new Int32Array(N * N).fill(SEM_CHAO), trecho: new Int32Array(N * N), susc: new Uint8Array(N * N).fill(FORA) };
+  if (ladrilhos.some(([, , l]) => l.corrego)) Object.assign(q, { barreira_corrego: new Int32Array(N * N), corrego: new Int32Array(N * N) });
   for (const [i, j, l] of ladrilhos) {
     const a = i * LADO - (r0 - FOLGA), b = j * LADO - (c0 - FOLGA);
     const ca = Math.max(b, 0), cb = Math.min(b + LADO, N);
@@ -70,10 +72,13 @@ export function passoCm(grade, r0) {
 // ---------- um dia ----------
 /** Memória usada em todos os dias: evita criar vetores grandes dez vezes. */
 export function memoria(q, limiar) {
-  const pode = new Int32Array(N * N); // só estes pixels podem ser previstos
-  let n = 0;
-  for (let p = 0; p < N * N; p++) if (q.trecho[p] > 0 && q.susc[p] >= limiar && q.susc[p] < AGUA) pode[n++] = p;
-  return { pode: pode.subarray(0, n), prevista: new Uint8Array(N * N), lamina: new Int32Array(N * N), perto: new Int16Array(N * N), out: new Uint8Array(N * N), fila: new Int32Array(N * N), visto: new Uint8Array(N * N) };
+  const so = (trecho) => { // só estes pixels podem ser previstos
+    const pode = new Int32Array(N * N);
+    let n = 0;
+    for (let p = 0; p < N * N; p++) if (trecho[p] > 0 && q.susc[p] >= limiar && q.susc[p] < AGUA) pode[n++] = p;
+    return pode.subarray(0, n);
+  };
+  return { pode: so(q.trecho), pode_corrego: q.corrego && so(q.corrego), prevista: new Uint8Array(N * N), lamina: new Int32Array(N * N), perto: new Int16Array(N * N), out: new Uint8Array(N * N), fila: new Int32Array(N * N), visto: new Uint8Array(N * N) };
 }
 
 /** Para cada pixel, quantas linhas até o pixel previsto mais perto na mesma coluna (no empate, o de cima). */
@@ -113,10 +118,20 @@ function ilhas(prevista, agua, max, { fila, visto, out }) {
   }
 }
 
-/** Faixa do mapa em cada pixel do quadro, sem a folga (Uint8Array de AREA x AREA).
+/** Faixa do mapa em cada pixel do quadro, sem a folga (Uint8Array de AREA x AREA). O córrego enche rápido demais para a conta por dia: a
+ *  água dele para no laranja, e onde o mapa dos rios é mais forte vale o dos rios.
  *  nivel: Uint16Array com o nível (cm) de cada trecho no dia; regras: as do areas.json; passo: de passoCm; mem: de memoria. */
-export function preve(q, nivel, regras, [alto, largo], mem) {
-  const { pode, prevista, lamina, perto, out } = mem, { chao, trecho, barreira, susc } = q;
+export function preve(q, nivel, regras, passo, mem) {
+  const fim = pinta(q, q.trecho, q.barreira, mem.pode, nivel, regras, passo, mem);
+  if (!q.corrego) return fim;
+  const c = pinta(q, q.corrego, q.barreira_corrego, mem.pode_corrego, nivel, regras, passo, mem);
+  for (let p = 0; p < fim.length; p++) fim[p] = Math.max(fim[p], Math.min(c[p], LARANJA));
+  return fim;
+}
+
+/** O mapa de uma camada de água só, a dos rios ou a dos córregos. */
+function pinta({ chao, susc }, trecho, barreira, pode, nivel, regras, [alto, largo], mem) {
+  const { prevista, lamina, perto, out } = mem;
   prevista.fill(0); out.fill(0);
   let tem = false;
   for (let k = 0; k < pode.length; k++) {
