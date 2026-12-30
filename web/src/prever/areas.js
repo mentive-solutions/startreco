@@ -11,6 +11,9 @@ function guarda(chave, faz) {
 }
 
 export const carregaAreas = () => guarda('areas', () => getJson('areas30/areas.json'));
+/** Pior dia de cada cidade na previsão atual, ou null se não veio: aí o mapa fica nas cores neutras. Lido de novo a cada hora, porque a página
+ *  pode ficar aberta de um dia para o outro. */
+export const carregaResumo = () => guarda(`resumo${Math.floor(Date.now() / 36e5)}`, () => getJson('previsao30/cidades30.json', { cache: 'no-cache' })).catch(() => null);
 export const malhaDosEstados = () => guarda('br', () => malha('paises/BR', { dentro: 'UF' }));
 export const malhaDasCidades = (uf) => guarda(`uf${uf}`, () => malha(`estados/${uf}`, { dentro: 'municipio' }));
 export const contorno = (cod) => guarda(`mun${cod}`, async () => { const g = await malha(`municipios/${cod}`, { qualidade: 'maxima' }); return g.features ? g.features[0].geometry : g.geometry || g; });

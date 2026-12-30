@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { emVolta, recorta } from '../src/prever/areas.js';
 import { acima, arruma, escreveRota, leRota, nivel } from '../src/prever/estado.js';
-import { avisos, km2, pct, piorDia } from '../src/prever/resumo.js';
+import { avisos, grau, km2, pct, piorDaCidade, piorDia, situacao } from '../src/prever/resumo.js';
 
 // prever.html: o fluxo inteiro, do Brasil ao resultado, com os pacotes de verdade de Campo Bom (fixtures/motor) e o IBGE simulado.
 // "Porto Alegre" aqui é um município inventado ao lado, com dois blocos, para testar a cidade grande sem mais arquivos.
@@ -17,8 +17,11 @@ const fc = (...f) => ({ type: 'FeatureCollection', features: f });
 const soma = (iso, d) => new Date(Date.parse(`${iso}T12:00:00Z`) + d * 864e5).toISOString().slice(0, 10);
 const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
 
-/** dias: 'hoje' troca as datas da cheia de 2024 pelas dos próximos 10 dias. ibge: false = fora do ar. falha(p): true = o arquivo dá erro. */
-async function abre(page, hash = '', { dias = 'hoje', ibge = true, falha = () => false, espera = 0 } = {}) {
+/** O cidades30.json: Campo Bom com 14,6 km² no 6º dia e só o bloco 2 de Porto Alegre com água. */
+const resumo = (extra) => ({ gerado_em: new Date().toISOString(), versao: niveis.versao, dias: niveis.dias.map((_, d) => soma(hoje(), d)), calculados: 248, cidades: { [CB]: { dia: 5, km2: [14.605, 1.7, 1.9] }, [POA]: { dia: 6, km2: [0.42, 0.1, 0.2], blocos: [0, 0.42] } }, ...extra });
+
+/** dias: 'hoje' troca as datas da cheia de 2024 pelas dos próximos 10 dias. ibge: false = fora do ar. falha(p): true = o arquivo dá erro. cidades30: o resumo por cidade; sem ele, 404. */
+async function abre(page, hash = '', { dias = 'hoje', ibge = true, falha = () => false, espera = 0, cidades30 = null } = {}) {
   const erros = [];
   page.on('pageerror', (e) => erros.push(String(e)));
   await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ body: PNG, contentType: 'image/png' }));
@@ -36,6 +39,7 @@ async function abre(page, hash = '', { dias = 'hoje', ibge = true, falha = () =>
     if (falha(p)) return r.fulfill({ status: 404, body: '' });
     if (p.endsWith('areas.json')) return r.fulfill({ json: areas });
     if (p.endsWith('niveis30.json')) return r.fulfill({ json: dias === 'hoje' ? { ...niveis, gerado_em: new Date().toISOString(), dias: niveis.dias.map((_, d) => soma(hoje(), d)), reguas: [{ codigo: '1' }] } : niveis });
+    if (cidades30 && p.endsWith('cidades30.json')) return r.fulfill({ json: cidades30 });
     if (espera && p.endsWith('niveis30.bin')) await new Promise((ok) => { setTimeout(ok, espera); });
     return existsSync(raiz + p) ? r.fulfill({ body: readFileSync(raiz + p), contentType: 'application/octet-stream' }) : r.fulfill({ status: 404, body: '' });
   });
@@ -47,12 +51,12 @@ async function abre(page, hash = '', { dias = 'hoje', ibge = true, falha = () =>
 const noNivel = (page, n) => expect(page.locator('body')).toHaveAttribute('data-nivel', n, { timeout: n === 'resultado' ? 20_000 : 5_000 });
 const mapaPronto = async (page) => { await expect(page.locator('#carregando')).toBeHidden(); await expect(page.locator('#mapa')).toHaveAttribute('data-desenho', 'pronto', { timeout: 20_000 }); };
 const mapaLivre = (page) => page.locator('.maplibregl-canvas-container.maplibregl-touch-drag-pan');
-/** Toca no mapa num ponto (graus), com o mapa enquadrado em caixa [oeste, sul, leste, norte], como faz o mapa.js. */
-async function tocaNoMapa(page, caixa, folga, [lon, lat]) {
+/** Toca (ou, com 'move', passa o ponteiro) no mapa num ponto (graus), com o mapa enquadrado em caixa [oeste, sul, leste, norte], como faz o mapa.js. */
+async function tocaNoMapa(page, caixa, folga, [lon, lat], gesto = 'click') {
   await mapaPronto(page);
   const b = await page.locator('#mapa').boundingBox(), y = (g) => (Math.log(Math.tan(Math.PI / 4 + (g * Math.PI) / 360)) * 180) / Math.PI;
   const [w, s, e, n] = [caixa[0], y(caixa[1]), caixa[2], y(caixa[3])], f = Math.min(folga, b.height / 24), k = Math.min((b.width - 2 * f) / (e - w), (b.height - 2 * f) / (n - s));
-  await page.mouse.click(b.x + b.width / 2 + (lon - (w + e) / 2) * k, b.y + b.height / 2 - (y(lat) - (s + n) / 2) * k);
+  await page.mouse[gesto](b.x + b.width / 2 + (lon - (w + e) / 2) * k, b.y + b.height / 2 - (y(lat) - (s + n) / 2) * k);
 }
 
 test('contas do caminho, da geometria e dos textos', () => {
@@ -82,6 +86,13 @@ test('contas do caminho, da geometria e dos textos', () => {
   expect(avisos(pv, '2026-12-29')).toEqual([]);
   expect(avisos(pv, '2026-12-30')[0]).toContain('de ontem, 29/12');
   expect(avisos({ ...pv, reguas: [] }, '2027-01-02')).toEqual([expect.stringContaining('há 4 dias'), expect.stringContaining('ANA')]);
+
+  expect([0, 0.003, 1, 1.01, 10, 10.1].map(grau)).toEqual([1, 1, 1, 2, 2, 3]);
+  const rs = { gerado_em: pv.gerado_em, dias: ['2026-12-29', '2026-12-30'], calculados: 248, cidades: { a: { dia: 1, km2: [12.34, 1, 1] }, b: { dia: 0, km2: [0, 0, 0.2] } } };
+  expect(situacao(rs, '2026-12-29')).toEqual({ cidades: rs.cidades, texto: 'Há alagamento previsto em 1 das 248 cidades com previsão, nos próximos 10 dias.' });
+  expect(situacao({ ...rs, cidades: {} }, '2026-12-30').texto).toBe('Nenhum alagamento previsto nos próximos 10 dias em nenhuma das 248 cidades com previsão. A previsão de hoje ainda não saiu. Esta é de ontem, 29/12.');
+  expect(situacao(rs, '2026-12-31')).toEqual({ cidades: {}, texto: expect.stringContaining('há 2 dias') }); // previsão velha não colore
+  expect(Object.values(rs.cidades).map((x) => piorDaCidade(x, rs.dias))).toEqual(['12,3 km² de alagamento previsto em 30/12', 'pode alagar numa parte em 29/12']);
 });
 
 test('cidade pequena, só tocando no mapa: do Brasil ao resultado e de volta', async ({ page }) => {
@@ -159,6 +170,43 @@ test('cidade grande, pelas listas: blocos, Voltar e o voltar do navegador', asyn
   await page.reload();
   await noNivel(page, 'resultado');
   await expect(page.locator('h1')).toHaveText('Porto Alegre, bloco 2');
+});
+
+test('as cores dizem onde há alagamento previsto antes do Prever', async ({ page }) => {
+  const erros = await abre(page, '', { cidades30: resumo() });
+  await expect(page.locator('#situacao')).toHaveText('Há alagamento previsto em 2 das 248 cidades com previsão, nos próximos 10 dias.');
+  await expect(page.locator('#legenda-titulo')).toContainText('cidade mais atingida');
+  await page.locator('#sel-estado').selectOption('RS');
+  await noNivel(page, 'estado');
+  await expect(page.locator('#legenda li')).toHaveText(['até 1 km²', 'de 1 a 10 km²', 'mais de 10 km²', 'nada previsto']);
+  await expect(page.locator('#sel-cidade optgroup').first()).toHaveAttribute('label', 'Com alagamento previsto'); // a lista diz o mesmo que a cor
+  await expect(page.locator('#sel-cidade optgroup').first().locator('option')).toHaveText(['Campo Bom · 14,6 km²', 'Porto Alegre · 0,4 km²']);
+  await tocaNoMapa(page, [-51.2603, -29.7367, -50.9758, -29.4522], 16, [-51.05, -29.67], 'move');
+  await expect(page.locator('.dica')).toHaveText(`Campo Bom · 14,6 km² de alagamento previsto em ${soma(hoje(), 5).slice(5).split('-').reverse().join('/')}`);
+  await page.locator('#sel-cidade').selectOption(POA);
+  await noNivel(page, 'cidade');
+  await expect(page.locator('#situacao')).toContainText('Na cidade toda, 0,4 km² de alagamento previsto');
+  await expect(page.locator('.marca-bloco.g0')).toHaveText('1');
+  await expect(page.locator('.marca-bloco.g1')).toHaveAccessibleName('Bloco 2 · 0,4 km²');
+  await expect(page.locator('#sel-bloco option')).toHaveText(['Escolha o bloco', 'Bloco 1', 'Bloco 2 · 0,4 km²']);
+  await page.locator('.marca-bloco.g1').click();
+  await noNivel(page, 'area');
+  await expect(page.locator('#cores')).toBeHidden();
+  expect(erros).toEqual([]);
+});
+
+test('sem alagamento, com previsão velha ou de outra versão, o mapa não assusta nem engana', async ({ page }) => {
+  await abre(page, '#/RS', { cidades30: resumo({ cidades: {} }) });
+  await expect(page.locator('#situacao')).toContainText('Nenhum alagamento previsto');
+  await expect(page.locator('#legenda')).toBeHidden();
+  await expect(page.locator('#sel-cidade optgroup').first()).toHaveAttribute('label', 'Com previsão');
+  for (const [extra, texto] of [[{ gerado_em: `${soma(hoje(), -3)}T12:00:00Z` }, 'há 3 dias'], [{ versao: 'outra' }, '']]) {
+    await page.route('**/cidades30.json', (r) => r.fulfill({ json: resumo(extra) }));
+    await page.reload();
+    await mapaPronto(page);
+    if (texto) await expect(page.locator('#situacao')).toContainText(texto); else await expect(page.locator('#cores')).toBeHidden();
+    await expect(page.locator('#sel-cidade optgroup').first()).toHaveAttribute('label', 'Com previsão');
+  }
 });
 
 test('linha do tempo: tocar, pausar e setas do teclado', async ({ page }) => {

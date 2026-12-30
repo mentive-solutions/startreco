@@ -29,6 +29,18 @@
           <label id="rotulo-cidade" hidden>Cidade <select id="sel-cidade"></select></label>
           <label id="rotulo-bloco" hidden>Bloco <select id="sel-bloco"></select></label>
         </div>
+        <div id="cores" class="cores" hidden>
+          <p id="situacao"></p>
+          <div id="legenda">
+            <p id="legenda-titulo" class="miudo"></p>
+            <ul>
+              <li><i class="g1"></i>até 1 km²</li>
+              <li><i class="g2"></i>de 1 a 10 km²</li>
+              <li><i class="g3"></i>mais de 10 km²</li>
+              <li><i class="g0"></i>nada previsto</li>
+            </ul>
+          </div>
+        </div>
         <button id="prever" class="principal" type="button" hidden>Prever os próximos 10 dias</button>
 
         <div id="resultado" hidden>
@@ -83,6 +95,7 @@
       <li><b>Vermelho, alagamento previsto:</b> onde o modelo calcula mais de 30 cm de água, com o contorno corrigido.</li>
       <li><b>Laranja, pode alagar com chance alta:</b> até 200 m da água prevista e até 1,5 m acima dela.</li>
       <li><b>Amarelo riscado, pode alagar com chance baixa:</b> até 500 m da água prevista e até 5 m acima dela. Fique de olho.</li>
+      <li><b>Cidades, blocos e estado em tons de vermelho:</b> quanto alagamento está previsto ali no pior dos 10 dias. Quanto mais escuro, maior a área.</li>
     </ul>
     <h3>Quanto acerta</h3>
     <p>No teste com a cheia de maio de 2024 em Porto Alegre, Canoas e Eldorado do Sul, usando a chuva medida, a área prevista e a área alagada vista por satélite coincidiram em 70% (IoU de 0,70). O erro da previsão de chuva ainda não foi medido, então o acerto do dia a dia tende a ser menor.</p>

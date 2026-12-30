@@ -12,7 +12,11 @@ export const BRASIL = [-74, -34, -34, 5.5];
 const GESTOS = ['dragPan', 'scrollZoom', 'boxZoom', 'doubleClickZoom', 'touchZoomRotate', 'keyboard'];
 const VAZIO = { type: 'FeatureCollection', features: [] };
 const AZUL = '#1d4ed8', CINZA = '#64748b', TINTA = '#0f172a';
-const sobre = ['boolean', ['feature-state', 'sobre'], false], ativo = ['boolean', ['get', 'ativo'], false];
+// Alagamento previsto, do claro ao escuro: [cor, opacidade]. Sobre o mapa cinza dão #ee857d, #ca4444 e #782323, as cores .g1, .g2 e .g3 da legenda,
+// que se distinguem entre si e do azul também para quem não distingue vermelho de verde.
+const VERMELHOS = [['#f32113', 0.5], ['#c01010', 0.76], ['#640000', 0.85]];
+const sobre = ['boolean', ['feature-state', 'sobre'], false], ativo = ['boolean', ['get', 'ativo'], false], grau = ['to-number', ['get', 'grau'], 0];
+const porGrau = (k, resto) => ['match', grau, ...VERMELHOS.flatMap((v, i) => [i + 1, v[k]]), resto];
 const cantos = ([w, s, e, n]) => [[w, n], [e, n], [e, s], [w, s]];
 
 const ESTILO = {
@@ -30,7 +34,7 @@ const ESTILO = {
     { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -0.75, 'raster-contrast': -0.05 } },
     { id: 'fora-cidade', type: 'fill', source: 'foraCidade', paint: { 'fill-color': '#f1f5f9', 'fill-opacity': 0.42 } },
     { id: 'fora-quadro', type: 'fill', source: 'foraQuadro', paint: { 'fill-color': '#cbd5e1', 'fill-opacity': 0.62 } },
-    { id: 'divisoes', type: 'fill', source: 'divisoes', paint: { 'fill-color': ['case', ativo, AZUL, CINZA], 'fill-opacity': ['case', ativo, ['case', sobre, 0.5, 0.26], ['case', sobre, 0.4, 0.3]] } },
+    { id: 'divisoes', type: 'fill', source: 'divisoes', paint: { 'fill-color': porGrau(0, ['case', ativo, AZUL, CINZA]), 'fill-opacity': ['case', ['all', sobre, ['>', grau, 0]], 0.92, porGrau(1, ['case', ativo, ['case', sobre, 0.5, 0.26], ['case', sobre, 0.4, 0.3]])] } },
     { id: 'divisoes-linha', type: 'line', source: 'divisoes', paint: { 'line-color': ['case', ativo, '#1e3a8a', '#f8fafc'], 'line-width': ['case', sobre, 2.5, 0.9] } },
     { id: 'blocos', type: 'fill', source: 'blocos', paint: { 'fill-color': AZUL, 'fill-opacity': ['case', sobre, 0.45, 0.2] } },
     { id: 'blocos-linha', type: 'line', source: 'blocos', paint: { 'line-color': '#1e3a8a', 'line-width': ['case', sobre, 3, 1.5] } },
@@ -106,14 +110,14 @@ export function criaMapa(container, { aoEscolher, oQueHa }) {
 
   return {
     pronto,
-    /** Estados ou cidades para escolher (GeoJSON com codarea, nome e ativo), ou nada. */
+    /** Estados ou cidades para escolher (GeoJSON com codarea, nome, ativo e grau, a cor de 0 a 3), ou nada. */
     divisoes(geo) { realca(null); dica.remove(); poe('divisoes', geo); },
-    /** Blocos de uma cidade grande: [{ n, nome, geo, ponto }]. Cada número é um botão de verdade, para teclado e leitor de tela. */
+    /** Blocos de uma cidade grande: [{ n, nome, geo, ponto, grau }]. Cada número é um botão de verdade, para teclado e leitor de tela. */
     blocos(lista = []) {
       realca(null); dica.remove(); marcas.forEach((m) => m.remove());
       poe('blocos', { type: 'FeatureCollection', features: lista.map((b) => ({ type: 'Feature', properties: { n: b.n, nome: b.nome }, geometry: b.geo })) });
       marcas = lista.map((b) => {
-        const el = Object.assign(document.createElement('button'), { type: 'button', className: 'marca-bloco', textContent: b.n });
+        const el = Object.assign(document.createElement('button'), { type: 'button', className: `marca-bloco g${b.grau || 0}`, textContent: b.n });
         el.setAttribute('aria-label', b.nome);
         el.addEventListener('click', (e) => { e.stopPropagation(); aoEscolher('bloco', b.n); });
         return new maplibregl.Marker({ element: el }).setLngLat(b.ponto).addTo(mapa);

@@ -29,9 +29,25 @@ export function piorDia(tabela) {
   return pior;
 }
 
+const deQuando = (previsao, hoje) => { const de = hojeIso(new Date(previsao.gerado_em)); return { de, atraso: Math.round((meioDia(hoje) - meioDia(de)) / 864e5) }; };
+
+/** Cor de uma cidade, de 1 (clara) a 3 (escura), pelos km² de alagamento previsto no pior dos 10 dias. As faixas estão na legenda do prever.html. */
+export const grau = (x) => (x > 10 ? 3 : x > 1 ? 2 : 1);
+
+/** O que o mapa de estados e cidades mostra da previsão atual: { cidades, texto }. resumo: o cidades30.json. Previsão velha não colore nada. */
+export function situacao(resumo, hoje = hojeIso()) {
+  const { de, atraso } = deQuando(resumo, hoje), todas = Object.values(resumo.cidades), n = todas.filter((c) => c.km2[0] > 0).length;
+  if (atraso > 1) return { cidades: {}, texto: `A última previsão é de ${diaMes(de)}, há ${atraso} dias. Por isso o mapa não mostra onde há alagamento previsto.` };
+  const total = `das ${resumo.calculados} cidades com previsão`, ontem = atraso === 1 ? ` A previsão de hoje ainda não saiu. Esta é de ontem, ${diaMes(de)}.` : '';
+  if (!todas.length) return { cidades: {}, texto: `Nenhum alagamento previsto nos próximos 10 dias em nenhuma ${total}.${ontem}` };
+  return { cidades: resumo.cidades, texto: `${n ? 'Há alagamento previsto' : 'Pode alagar'} em ${n || todas.length} ${total}, nos próximos 10 dias.${ontem}` };
+}
+/** O pior dia de uma cidade em palavras. c: uma cidade do cidades30.json. */
+export const piorDaCidade = (c, dias) => `${c.km2[0] > 0 ? `${km2(c.km2[0])} de alagamento previsto` : 'pode alagar numa parte'} em ${diaMes(dias[c.dia])}`;
+
 /** Avisos sobre a previsão carregada (além do aviso fixo da página). */
 export function avisos(previsao, hoje = hojeIso()) {
-  const de = hojeIso(new Date(previsao.gerado_em)), atraso = Math.round((meioDia(hoje) - meioDia(de)) / 864e5), a = [];
+  const { de, atraso } = deQuando(previsao, hoje), a = [];
   if (atraso === 1) a.push(`A previsão de hoje ainda não saiu. Esta é de ontem, ${diaMes(de)}.`);
   if (atraso > 1) a.push(`Previsão desatualizada: ela é de ${diaMes(de)}, há ${atraso} dias. Não use para decidir o que fazer hoje.`);
   if (!previsao.reguas?.length) a.push('Esta previsão saiu sem as medidas dos rios da ANA. Cheias grandes podem aparecer menores do que serão.');

@@ -3,11 +3,11 @@ import '../style.css';
 import './prever.css';
 import { bbox } from '../ibge.js';
 import { criaMotor } from '../motor/index.js';
-import { caixaDoQuadro, carregaAreas, contorno, junta, LADO, malhaDasCidades, malhaDosEstados, mascara, meio, nomes, recorta, retangulo } from './areas.js';
+import { caixaDoQuadro, carregaAreas, carregaResumo, contorno, junta, LADO, malhaDasCidades, malhaDosEstados, mascara, meio, nomes, recorta, retangulo } from './areas.js';
 import { acima, arruma, escreveRota, leRota, nivel, siglaDe, UFS } from './estado.js';
 import { criaLinhaDoTempo } from './linha-do-tempo.js';
 import { BRASIL, criaMapa } from './mapa.js';
-import { avisos, FAIXAS, feitaEm, hojeIso, km2, pct, piorDia, porExtenso } from './resumo.js';
+import { avisos, FAIXAS, feitaEm, grau, hojeIso, km2, pct, piorDaCidade, piorDia, porExtenso, situacao } from './resumo.js';
 
 const $ = (id) => document.getElementById(id);
 const mostra = (id, sim) => { $(id).hidden = !sim; };
@@ -74,10 +74,13 @@ function listaEstados() {
   const tem = cobertos(), todos = Object.values(UFS).map((u) => [u.sigla, u.nome]);
   $('sel-estado').replaceChildren(new Option('Escolha o estado', ''), grupo('Com previsão', todos.filter(([s]) => tem.has(s))), grupo('Em breve', todos.filter(([s]) => !tem.has(s))));
 }
-function listaCidades(uf, todas) {
+/** risco: as cidades com alagamento previsto (cidades30.json). Elas vêm primeiro, com os km²: a lista diz o mesmo que a cor do mapa. */
+function listaCidades(uf, todas, risco = {}) {
   const com = Object.entries(cidades).filter(([c]) => siglaDe(c) === uf).map(([c, v]) => [c, v.nome]).sort(porNome);
+  const ruins = com.filter(([c]) => risco[c]).map(([c, nome]) => [c, risco[c].km2[0] > 0 ? `${nome} · ${km2(risco[c].km2[0])}` : nome]), boas = com.filter(([c]) => !risco[c]);
   const sem = [...(todas || [])].filter(([c]) => !cidades[c]).sort(porNome);
-  $('sel-cidade').replaceChildren(new Option(com.length ? 'Escolha a cidade' : 'Nenhuma cidade ainda', ''), ...(com.length ? [grupo('Com previsão', com)] : []), ...(sem.length ? [grupo('Em breve', sem, true)] : []));
+  const grupos = [['Com alagamento previsto', ruins], [ruins.length ? 'Nada previsto' : 'Com previsão', boas], ['Em breve', sem, true]].filter(([, x]) => x.length);
+  $('sel-cidade').replaceChildren(new Option(com.length ? 'Escolha a cidade' : 'Nenhuma cidade ainda', ''), ...grupos.map((g) => grupo(...g)));
 }
 $('sel-estado').addEventListener('change', (e) => vai({ uf: e.target.value }, { focar: false }));
 $('sel-cidade').addEventListener('change', (e) => vai({ uf: rota.uf, cidade: e.target.value }, { focar: false }));
@@ -91,7 +94,7 @@ function tela(titulo, passo) {
   document.body.dataset.nivel = onde;
   $('titulo').textContent = titulo; $('passo').textContent = passo;
   document.title = `${onde === 'brasil' ? '' : `${titulo} · `}StarTreco · Onde pode alagar nos próximos 10 dias`;
-  mostra('passo', !!passo); mostra('erro', false);
+  mostra('passo', !!passo); mostra('erro', false); mostra('cores', false);
   mostra('voltar', onde !== 'brasil');
   mostra('escolhas', !['prevendo', 'resultado'].includes(onde));
   mostra('rotulo-cidade', onde !== 'brasil');
@@ -108,6 +111,18 @@ function tela(titulo, passo) {
 }
 const erro = (texto) => { $('erro').textContent = texto; mostra('erro', true); };
 const SEM_IBGE = 'O mapa de limites do IBGE não respondeu agora.';
+
+/** Previsão atual das cidades. Se não veio, ou é de outra versão dos pacotes, o mapa fica nas cores neutras. */
+async function alerta() {
+  const r = await carregaResumo();
+  return r && r.versao === areas?.versao ? { dias: r.dias, ...situacao(r) } : { cidades: {}, texto: '' };
+}
+/** A frase sobre a previsão atual e, se há cidade colorida, a legenda. */
+function mostraCores(texto, legenda) {
+  $('situacao').textContent = texto; $('legenda-titulo').textContent = legenda || '';
+  mostra('cores', !!texto); mostra('legenda', !!legenda);
+  if (texto) $('fala').textContent += ` ${texto}`;
+}
 
 async function emBreve(cod) {
   const n = pedido; let nome = 'Esta cidade';
@@ -137,24 +152,30 @@ async function brasil(vale) {
   const tem = cobertos();
   await mapa.pronto; if (!vale()) return;
   limpa(); mapa.trava(BRASIL, 12);
-  try {
-    const geo = await malhaDosEstados(); if (!vale()) return;
-    mapa.divisoes(pinta(geo, (c) => { const s = siglaDe(c), ok = tem.has(s); return { nome: `${UFS[s]?.nome}${ok ? '' : ' · em breve'}`, ativo: ok }; }));
-  } catch (e) { if (vale()) erro(`${SEM_IBGE} Use a lista de estados.`); }
+  const [geo, { value: al }] = await Promise.allSettled([malhaDosEstados(), alerta()]); if (!vale()) return;
+  const pior = {}; // a cor do estado é a da cidade mais atingida
+  for (const [c, v] of Object.entries(al.cidades)) { const s = siglaDe(c); pior[s] = Math.max(pior[s] || 0, grau(v.km2[0])); }
+  mostraCores(al.texto, Object.keys(pior).length && 'Alagamento previsto na cidade mais atingida, no pior dos 10 dias');
+  if (!geo.value) { erro(`${SEM_IBGE} Use a lista de estados.`); return; }
+  mapa.divisoes(pinta(geo.value, (c) => { const s = siglaDe(c), ok = tem.has(s); return { nome: `${UFS[s]?.nome}${ok ? (pior[s] ? ' · com alagamento previsto' : '') : ' · em breve'}`, ativo: ok, grau: pior[s] || 0 }; }));
 }
 
 async function estado(vale) {
   const uf = UFS[rota.uf], tem = cobertos().has(uf.sigla), suas = Object.entries(cidades).filter(([c]) => siglaDe(c) === uf.sigla);
-  tela(uf.nome, tem ? 'Toque numa cidade azul no mapa ou escolha na lista. As cinzas chegam em breve.' : `${uf.nome} ainda não tem previsão detalhada. Ela começou pela região do Guaíba, no Rio Grande do Sul, e vai crescer aos poucos.`);
+  tela(uf.nome, tem ? 'Toque numa cidade no mapa ou escolha na lista. As cinzas chegam em breve.' : `${uf.nome} ainda não tem previsão detalhada. Ela começou pela região do Guaíba, no Rio Grande do Sul, e vai crescer aos poucos.`);
   if (rota.emBreve) emBreve(rota.emBreve);
   await mapa.pronto; if (!vale()) return;
   limpa();
   if (tem) mapa.trava(junta(suas.flatMap(([, v]) => v.quadros.map((q) => caixaDoQuadro(areas.grade, q)))), 16);
-  const [geo, lista] = await Promise.allSettled([malhaDasCidades(uf.id), nomes(uf.id)]); if (!vale()) return;
-  if (lista.value) { listaCidades(uf.sigla, lista.value); $('sel-cidade').value = rota.cidade || ''; }
+  const [geo, lista, { value: al }] = await Promise.allSettled([malhaDasCidades(uf.id), nomes(uf.id), alerta()]); if (!vale()) return;
+  listaCidades(uf.sigla, lista.value, al.cidades);
+  if (tem) mostraCores(al.texto, Object.keys(al.cidades).length && 'Alagamento previsto no pior dos 10 dias');
   if (!geo.value) { erro(`${SEM_IBGE} ${tem ? 'Use a lista de cidades.' : ''}`); return; }
   if (!tem) mapa.trava(bbox(geo.value), 16);
-  mapa.divisoes(pinta(geo.value, (c) => { const ok = !!cidades[c], nome = cidades[c]?.nome || lista.value?.get(c) || 'Cidade'; return { nome: ok ? nome : `${nome} · em breve`, ativo: ok }; }));
+  mapa.divisoes(pinta(geo.value, (c) => {
+    const ok = !!cidades[c], nome = cidades[c]?.nome || lista.value?.get(c) || 'Cidade', r = ok && al.cidades[c];
+    return { nome: r ? `${nome} · ${piorDaCidade(r, al.dias)}` : ok ? nome : `${nome} · em breve`, ativo: ok, grau: r ? grau(r.km2[0]) : 0 };
+  }));
 }
 
 /** Contorno do município; se o IBGE não responder, segue sem ele. */
@@ -167,10 +188,13 @@ async function cidade(vale) {
   await mapa.pronto; if (!vale()) return;
   const caixas = c.quadros.map((q) => caixaDoQuadro(areas.grade, q));
   limpa(); mapa.trava(junta(caixas), 28);
-  const geo = await contornoOuNada(rota.cidade); if (!vale()) return;
+  const [geo, al] = await Promise.all([contornoOuNada(rota.cidade), alerta()]); if (!vale()) return;
+  const risco = al.cidades[rota.cidade], nome = (i) => `Bloco ${i + 1}${risco?.blocos[i] > 0 ? ` · ${km2(risco.blocos[i])}` : ''}`;
+  if (risco) mostraCores(`Na cidade toda, ${piorDaCidade(risco, al.dias)}.`, 'Alagamento previsto em cada bloco, no pior dia dele');
+  caixas.forEach((_, i) => { $('sel-bloco').options[i + 1].text = nome(i); });
   if (!geo) erro(`${SEM_IBGE} Os blocos aparecem sem o contorno da cidade.`);
   mapa.cidade(geo);
-  mapa.blocos(caixas.map((cx, i) => { const g = geo ? recorta(geo, cx) : retangulo(cx); return { n: i + 1, nome: `Bloco ${i + 1}`, geo: g, ponto: meio(g) || [(cx[0] + cx[2]) / 2, (cx[1] + cx[3]) / 2] }; }));
+  mapa.blocos(caixas.map((cx, i) => { const g = geo ? recorta(geo, cx) : retangulo(cx); return { n: i + 1, nome: nome(i), grau: risco?.blocos[i] > 0 ? grau(risco.blocos[i]) : 0, geo: g, ponto: meio(g) || [(cx[0] + cx[2]) / 2, (cx[1] + cx[3]) / 2] }; }));
 }
 
 /** Trava o mapa na área da rota e devolve o que a previsão precisa. */
