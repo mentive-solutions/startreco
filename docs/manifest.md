@@ -1,5 +1,7 @@
 # Formato da previsão publicada (`forecast/latest/`)
 
+Os arquivos da versão de 30 m (página Prever) estão no fim deste documento.
+
 O workflow `forecast` gera uma pasta com um `manifest.json` e uma imagem PNG por dia, publicada pelo
 workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/latest/`.
 
@@ -44,3 +46,53 @@ workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/late
    nível e profundidade pela camada física (`physics-v2`: barreira e trechos de 0,25° pré-calculados).
 4. Classe = suscetibilidade da U-Net (>= 0,3 / 0,5 / 0,7) onde a lâmina passa de 30 cm.
 5. `forecast.tar.gz` na Release `forecast-latest`; o workflow `pages` junta ao site.
+
+## Versão de 30 m: pacotes de área e níveis do dia
+
+Lidos pelo `web/src/motor/worker.js`. Todos os inteiros são little-endian. Os `.bin` são gzip; o motor também aceita o arquivo que o servidor já
+entregou descomprimido.
+
+### `areas30/areas.json` (`export_areas.py municipios`)
+
+- `versao`: muda quando os trechos de rio mudam. Tem de ser igual à do `niveis30.json`.
+- `grade`: `oeste`, `norte` e `res` (graus) da grade regional, EPSG:4326. O pixel (linha, coluna) começa em `norte - linha * res`,
+  `oeste + coluna * res`.
+- `lado` (256), `area` (512) e `folga` (20): pixels do ladrilho, do quadro e da margem em volta dele.
+- `regras`: `limiar` (suscetibilidade mínima, 0 a 250), `lamina_cm` (30), `ilha_px` (100) e `faixas`, do amarelo ao vermelho: até quantos
+  metros da previsão e até quantos centímetros acima da água.
+- `ladrilhos`: os que existem, como `linha_coluna`. O que não está na lista é terra fora da bacia.
+- `municipios`: por código do IBGE, `nome`, `bacia` (parte da área dentro da bacia) e `quadros`, com o primeiro pixel `[linha, coluna]` de
+  cada um, de cima para baixo e da esquerda para a direita. O número do bloco é a posição na lista.
+
+### `areas30/l/{linha}_{coluna}.bin` (`export_areas.py ladrilhos`)
+
+| Parte | Conteúdo |
+| --- | --- |
+| 4 bytes | `ST30` |
+| uint16, uint16 | versão do formato (1) e número de trechos do ladrilho (n) |
+| n × int32 | o número global de cada trecho; o primeiro é 0, "a água não chega" |
+| 2 × 65.536 bytes | barreira em cm acima do rio |
+| 2 × 65.536 bytes | chão em decímetros, sem os prédios; 32000 onde nenhuma faixa chega |
+| 65.536 bytes | trecho, pelo número local |
+| 65.536 bytes | suscetibilidade de 0 a 250; 254 é rio ou lago permanente; 255 é fora da bacia |
+
+Barreira e chão guardam a diferença para o pixel da esquerda (na primeira coluna, o de cima), em zigue-zague (`(d << 1) ^ (d >> 31)`), com
+os bytes baixos de todos os pixels primeiro e os altos depois.
+
+### `previsao30/niveis30.json` e `niveis30.bin` (`previsao_30m.py`)
+
+```json
+{
+ "gerado_em": "2026-12-29T21:07:33Z", "versao": "32574e4b2b7a", "arquivo": "niveis30.bin",
+ "dias": ["2026-12-29", "2026-12-30"], "trechos": 15513, "provisorio": true,
+ "chuva": {"fonte": "Open-Meteo", "media_da_bacia_mm": [21.9, 23.4]},
+ "reguas": [{"codigo": "86510000", "nome": "Taquari em Muçum", "dias": 20, "ultimo": "2026-12-28"}],
+ "nivel_do_guaiba_m": [0.97, 1.0], "trechos_acima_da_cheia_comum": [74, 1156]
+}
+```
+
+- `dias`: 10 datas no horário de Brasília, a primeira é hoje (o exemplo mostra duas).
+- `niveis30.bin`: uint16, `dias` × `trechos`, dia a dia: altura da água em cm acima do rio. Zero é sem alagamento.
+- `reguas`: só as que mandaram medida nos últimos 20 dias. A lista pode vir vazia; a previsão sai mesmo assim.
+
+A água alaga o pixel quando o nível do trecho menos a barreira dá `lamina_cm` ou mais e a suscetibilidade passa do limiar.

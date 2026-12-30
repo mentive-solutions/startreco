@@ -111,8 +111,8 @@ critério de pronto da anterior cumprido e registrado aqui. O site e a previsão
 | 0. Ambiente | critério cumprido em 29/12/2026 (PR 1, na `main`) |
 | 1. Dados estáticos a 30 m da RH Guaíba | critério cumprido em 29/12/2026 (PR 2, na `main`) |
 | 2. Rótulos de cheia | critério cumprido em 29/12/2026 (PR 3, na `main`) |
-| 3. Retreino e validação | critério cumprido em 29/12/2026 (branch `fase3-treino`) |
-| 4. Pacotes de área e motor do Prever | a fazer |
+| 3. Retreino e validação | critério cumprido em 29/12/2026 (PR 4, na `main`) |
+| 4. Pacotes de área e motor do Prever | critério cumprido em 29/12/2026 (branch `fase4-pacotes-motor`) |
 | 5. Novo fluxo do site | a fazer |
 | 6. Testes e publicação | a fazer |
 
@@ -335,7 +335,75 @@ Buildings foi conferido em 16 capitais). Os postos da ANA também, mas são pouc
 da própria calibração, e um lago ou reservatório precisa da própria régua. Os pontos cotados e a mancha da UFRGS só existem
 aqui.
 
+### Fase 4 - Pacotes de área e motor do Prever (29/12/2026)
+
+| Critério | Resultado |
+| --- | --- |
+| 10 dias em menos de 1 s no navegador | 0,10 a 0,19 s nos 6 blocos de Porto Alegre e nos 2 de Lajeado (Chromium, no Web Worker, sem contar o download); 0,44 a 0,82 s com o processador 4 vezes mais lento |
+| Pacote de cada área com menos de ~1,5 MB | no máximo 1,33 MB; metade das áreas tem menos de 0,2 MB; mais 5 a 83 KB dos níveis do dia |
+| Python e JavaScript com 99,9% dos pixels na mesma classe | 100% nos 8 blocos (21 milhões de pixels, 30/04 a 09/05/2024) |
+| Testes | 123 no pipeline (27 novos) e 20 no site (4 novos) |
+
+O que existe agora:
+
+- `export_areas.py` e `startreco/areas30.py`: a bacia cortada em 1.697 ladrilhos de 256 × 256 pixels, 44 MB no total, e o `areas.json` com
+  os 248 municípios com pelo menos 10% da área na bacia. Cidade de até 15 km tem um quadro só (45 delas); as outras têm blocos
+  numerados. São 1.101 quadros de 512 × 512 pixels.
+- `previsao_30m.py`: a previsão do dia em 21 s, com a chuva do Open-Meteo e as medidas da ANA (7 postos de vazão e 2 réguas do Guaíba). Sai o nível da
+  água de cada um dos 15.512 trechos nos próximos 10 dias.
+- `web/src/motor/`: `fisica.js` (as contas), `worker.js` (o Web Worker) e `index.js` (a função que a página chama).
+
+Formatos em `docs/manifest.md`. Medidas em `docs/validacao.md`.
+
+**O que mudou em relação ao plano:**
+
+1. *O navegador recebe o nível da água por trecho, não a chuva.* O nível de um trecho depende dos que estão rio abaixo, que podem estar fora
+   do bloco, e o balanço diário da bacia inteira não cabe no navegador.
+2. *Ladrilhos no lugar de um pacote por bloco.* Cada quadro é montado com 9 a 16 ladrilhos e pode ficar em qualquer lugar. Cidades
+   vizinhas dividem os mesmos arquivos, e nada é gravado duas vezes.
+3. *Nada fica guardado de um dia para o outro.* Cada previsão refaz os 92 dias anteriores, o máximo que o Open-Meteo dá. Nas cheias o
+   resultado fica entre 0,986 e 1,004 vezes o da conta contínua, e no Guaíba a diferença é de até 7 cm. Se o Actions falhar um dia, o
+   seguinte não herda o erro.
+4. *A conta é corrigida todo dia pelas réguas.* No fim de cada dia medido, a água guardada na bacia de cada posto é ajustada pela razão entre
+   a vazão medida e a calculada, e o dia seguinte parte daí. Entram os últimos 20 dias de medida (15 já dão o mesmo resultado). É por aí
+   que entram o erro da chuva, as barragens e as comportas.
+
+Decisões:
+
+- A chuva do Open-Meteo entra sem correção. Ela é 14% maior que a do NASA POWER na média de 2023 a 2025, mas o maior valor de cada ano é só
+  4% maior, e corrigir pela média ou pelos percentis piorou os rios.
+- A cheia comum, o fator (1,0) e o limiar (0,04) foram refeitos com a régua. `vazao_30m.py comum --sem-regua` refaz a conta da Fase 3.
+- O pacote não leva a barreira onde a U-Net fica abaixo do limiar, porque ali o modelo nunca marca. Se o limiar mudar, os ladrilhos têm de ser
+  exportados de novo; o `export_areas.py municipios` confere.
+- Medida de régua acima de 1,5 vez a maior já registrada no posto é tratada como defeito do sensor.
+- A régua do Guaíba usada na calibração (87450005) não transmite. A previsão usa a do Cais Mauá (87450004), que marca uns 15 cm a mais, e
+  cobre as falhas com a do Gasômetro (87450020), uns 40 cm a menos. A diferença foi medida em poucos dias em comum.
+- O teste de velocidade do motor roda antes dos testes de mapa: o Playwright desenha os mapas por software e ocupa todos os núcleos.
+
+| Etapa | Tempo | Pico de RAM |
+| --- | --- | --- |
+| `vazao_30m.py correcao` | 78 s | |
+| `export_areas.py ladrilhos` | 25 s | 5,4 GB |
+| `export_areas.py`: `municipios`, `motor`, `conferir`, `pacote`, `exemplo` | 1 a 6 s cada | 0,5 GB |
+| `previsao_30m.py` | 21 s | |
+
+```powershell
+& $py pipeline/vazao_30m.py comum           # agora com a régua; depois validate_30m.py calibrar
+& $py pipeline/export_areas.py ladrilhos    # depois municipios, motor, conferir, pacote e exemplo
+& $py pipeline/previsao_30m.py
+```
+
+**Publicação** (aprovada pelo Bryam em 29/12). O workflow `previsao30` faz a previsão todo dia às 05h40 de Brasília e a guarda na Release
+`previsao30-latest`. O `pages` copia para o site os pacotes (`areas30/`) e os níveis do dia (`previsao30/`). Os dois dependem da Release
+`areas30-v1`, com `areas30.tar.gz` (44 MB) e `motor30.npz` (12 MB), que o `export_areas.py pacote` monta em `out/release30` e que é enviada à
+mão. Sem ela, o `previsao30` só avisa e o site sai como antes. Passo a passo em `docs/operacao.md`.
+
 ### Fontes a 30 m e licenças
+
+O que o projeto publica (decisão do Bryam em 29/12): nada com uso comercial, para ninguém cobrar por algo que pode salvar
+vidas e bens. Código sob PolyForm Noncommercial 1.0.0 (`LICENSE`); pacotes de área, previsões e modelos sob CC BY-NC-SA 4.0
+(`LICENCA-DADOS.md` e o `FONTES.txt` do `areas30.tar.gz`). Abaixo, o que ele usa.
+
 | Dado | Fonte | Licença |
 | --- | --- | --- |
 | Relevo | ANADEM v1.0 (UFRGS e ANA, doi 10.5069/G9736P4G), terreno sem o viés da vegetação, EGM2008 | CC BY 4.0: os derivados podem ser publicados com atribuição |
@@ -352,6 +420,9 @@ aqui.
 | Água permanente | JRC Global Surface Water v1.4, 1984-2021, ocorrência acima de 75% | uso livre com citação (Pekel et al. 2016) |
 | Chuva diária de 1995 a 2025 | NASA POWER, pontos de 0,5° | uso livre; a NASA pede a citação do projeto POWER |
 | Vazão e nível dos rios | ANA, Hidroweb (7 postos de vazão e as réguas 87450005 e 87450000 em Porto Alegre) | dado público, sem licença com nome; citar a ANA |
+| Vazão e nível em tempo real | ANA, telemetria (os 7 postos de vazão e as réguas 87450004 e 87450020), sem login | dado público, sem licença com nome; citar a ANA |
+| Chuva prevista e dos últimos 92 dias | Open-Meteo, pontos de 0,5° | CC BY 4.0; uso gratuito só não comercial |
+| Limites dos municípios | IBGE, malhas e localidades (API v1 e v3) | dado público; citar o IBGE |
 | Altura das construções | Google Open Buildings 2.5D Temporal v1, 30/06/2022 | CC BY 4.0 |
 | Pontos cotados de Porto Alegre (2010) | Prefeitura de Porto Alegre | sem licença com nome: usados só para conferir o relevo, nada derivado é publicado |
 
@@ -362,14 +433,12 @@ dele é publicado.
 
 - O workflow `forecast` usa a Release `model-*` mais recente. O modelo de 30 m precisa de outro prefixo de tag,
   senão entra na previsão nacional.
-- Fase 4: o Actions roda o balanço diário e guarda o estado de um dia para o outro (`vazao30.vazao` devolve e recebe o estado).
-  O nível de um trecho depende dos trechos rio abaixo (remanso), que podem estar fora do bloco. Proposta: publicar o nível por
-  trecho e dia; o navegador faz a lâmina e as classes. Isso troca a "chuva e escoamento por trecho" do plano.
-- Fase 4: corrigir o nível calculado com a régua da ANA do dia. É a forma de incluir barragens, comportas e bombas, que não têm
-  dado aberto para calcular, e o erro da chuva. Com o nível medido do Guaíba em maio/2024, a cheia marcada em Eldorado do Sul
-  passa de 65% para 82%.
-- Fase 4: a cheia comum e a calibração usam a chuva do NASA POWER, e a previsão, a do Open-Meteo. Conferir se as duas têm a mesma
-  média antes de publicar; se não, corrigir a do Open-Meteo.
+- Quem mudar uma conta do mapa em `areas30.py` ou `physics30.py` muda também o `web/src/motor/fisica.js`: o `test_motor_js.py` compara os
+  dois. Depois, rodar `export_areas.py exemplo`, que refaz o exemplo do teste do site.
+- Os níveis do dia e os ladrilhos só combinam com a mesma `versao`, que muda quando os trechos mudam. O motor avisa se forem diferentes.
+- O erro da previsão de chuva não foi medido: as medidas da correção pela régua usam a chuva que de fato caiu.
+- Fase 5: `criaMotor().preve(quadro, mascara)` devolve as classes, os km² por faixa e os dados da previsão. A máscara é o município, para o
+  resumo não contar a cidade vizinha. O site precisa avisar quando `gerado_em` for de outro dia.
 - Fase 5, mapa do resultado (decisão do Bryam em 29/12): três faixas, de `physics30.faixas`. O vermelho é a previsão; o laranja e
   o amarelo são só alerta, por fora dela. Medidas em `docs/validacao.md`.
 
@@ -380,8 +449,6 @@ dele é publicado.
   | Amarelo | até 500 m da previsão e até 5 m acima da água | pode alagar, chance baixa: fique de olho |
 
   O mapa não pode depender só da cor: amarelo listrado, contorno e legenda por escrito. Sem alagamento previsto não há faixa.
-- Fase 4: as faixas precisam do chão sem os prédios em cada pacote de área (a altura pela barreira, sem o relevo, cobre 88% da cheia
-  no Taquari, contra 95%) e de 500 m de folga fora do bloco.
 - Fase 5: o aviso de previsão provisória precisa dizer que as cheias extremas e o centro de Porto Alegre são subestimados, que o
   alagamento de rua por drenagem não é calculado e que diques, muros e bombas podem mudar o resultado.
 - Na versão nacional, `physics.volume_by_reach` usa o escoamento médio dos pixels de rio do próprio trecho, não o da bacia a

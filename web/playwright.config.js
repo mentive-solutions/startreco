@@ -13,8 +13,12 @@ export default defineConfig({
     launchOptions: { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] },
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
-    { name: 'celular', use: { ...devices['Pixel 7'] } },
+    // O motor roda antes e sem os outros: o teste cobra 10 dias em menos de 1 s, e os mapas desenhados por software ocupam
+    // todos os núcleos. Para rodar só os outros: npx playwright test --project=desktop --no-deps
+    { name: 'motor-desktop', testMatch: /motor\.spec/, use: { ...devices['Desktop Chrome'] } },
+    { name: 'motor-celular', testMatch: /motor\.spec/, use: { ...devices['Pixel 7'] } },
+    { name: 'desktop', testIgnore: /motor\.spec/, dependencies: ['motor-desktop', 'motor-celular'], use: { ...devices['Desktop Chrome'] } },
+    { name: 'celular', testIgnore: /motor\.spec/, dependencies: ['motor-desktop', 'motor-celular'], use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
     command: 'npm run build && npx vite preview --host 127.0.0.1 --port 4173 --strictPort',

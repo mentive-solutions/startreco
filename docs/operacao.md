@@ -3,6 +3,27 @@
 Workflow `forecast` (cron 09h UTC = 06h de Brasília, ou manual) → Release `forecast-latest` → workflow `pages`
 publica em `forecast/latest/`. Formato em `docs/manifest.md`.
 
+## Previsão a 30 m (RH Guaíba)
+
+Workflow `previsao30` (cron 08h40 UTC = 05h40 de Brasília, ou manual) → Release `previsao30-latest` → workflow `pages` publica em
+`previsao30/`. Não depende do `forecast`: se um falhar, o outro sai.
+
+Os pacotes de área e o arquivo do motor ficam na Release `areas30-v1`. Só mudam quando o relevo, os trechos ou a calibração mudarem:
+
+1. `python pipeline/export_areas.py ladrilhos`, depois `municipios`, `motor`, `conferir` e `pacote`. O último grava `out/release30/areas30.tar.gz`
+   e `out/release30/motor30.npz` e confere se os dois são da mesma versão.
+2. Na Release `areas30-v1`, trocar os dois arquivos juntos.
+3. Actions → `previsao30` → Run workflow. Ao terminar, o `pages` roda sozinho.
+
+Conferência:
+
+1. O log do `previsao30` mostra as réguas usadas, o nível do Guaíba nos 10 dias e quantos trechos passam da cheia comum.
+2. `reguas` vazia no `niveis30.json`: a ANA não respondeu, e a previsão saiu só com a chuva. Um dia não é problema; vários dias seguidos
+   precisam de atenção, porque as cheias extremas saem mais baixas sem as réguas.
+3. "Open-Meteo não respondeu" ou "falhas demais": a previsão do dia não sai e o site mantém a anterior. Rodar de novo à mão.
+
+O acesso do GitHub Actions ao servidor da ANA só pode ser conferido no primeiro run: até aqui ele foi testado do PC.
+
 ## Conferência de 27/12/2026 (executor)
 
 A nuvem do executor não lê a lista de runs nem o site (API do GitHub e `github.io` bloqueados para ela);
