@@ -8,10 +8,14 @@ function guarda(url, faz) {
   return guardados.get(url);
 }
 
-async function baixa(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`Não foi possível baixar ${url.split('/').pop()} (HTTP ${r.status}).`);
-  return r;
+/** Baixa um arquivo. Uma área tem até 16 pacotes: rede que cai por um instante, comum no celular, não pode derrubar a previsão. */
+async function baixa(url, opcoes, vezes = 3) {
+  for (let k = 1; ; k++) {
+    const r = await fetch(url, opcoes).catch(() => null);
+    if (r?.ok) return r;
+    if (k === vezes || (r && r.status < 500)) throw new Error(`Não foi possível baixar ${url.split('/').pop().split('?')[0]} (${r ? `HTTP ${r.status}` : 'sem conexão'}).`);
+    await new Promise((ok) => { setTimeout(ok, 300 * k); });
+  }
 }
 
 const json = (url) => guarda(url, async () => (await baixa(url)).json());
@@ -25,7 +29,7 @@ async function bytes(url) {
 }
 
 async function previsao(base) {
-  const m = await json(`${base}niveis30.json`);
+  const m = await (await baixa(`${base}niveis30.json`, { cache: 'no-cache' })).json(); // sempre a do dia, mesmo com a página aberta desde ontem
   const { b, kb } = await guarda(`${base}${m.arquivo}?${m.gerado_em}`, bytes);
   if (b.length !== 2 * m.dias.length * m.trechos) throw new Error('Os níveis do dia vieram incompletos.');
   return { m, kb, nivel: (d) => new Uint16Array(b.buffer, b.byteOffset + 2 * d * m.trechos, m.trechos) };
