@@ -28,7 +28,6 @@
 .prever .escolhas select { max-width:none; width:100%; min-height:46px; padding:8px 10px; font-size:1rem; background:#fff; color:var(--texto); }
 .principal { width:100%; min-height:54px; margin-top:16px; border:0; border-radius:10px; background:var(--azul); color:#fff; font:inherit; font-size:1.1rem; font-weight:700; cursor:pointer; }
 .principal:hover { background:#1e40af; }
-.principal:disabled { background:#475569; cursor:progress; }
 
 /* cores das cidades: g1 a g3 são o que os VERMELHOS do mapa.js dão sobre o mapa cinza */
 .cores { margin-top:16px; }
@@ -95,7 +94,7 @@ i.amarelo { background:repeating-linear-gradient(135deg, var(--risco) 0 2px, #fd
   /* o mapa precisa do espaço: some o que o Voltar já resolve */
   [data-nivel=resultado] .cabeca { display:flex; align-items:center; gap:12px; margin-bottom:8px; }
   [data-nivel=resultado] .cabeca h1 { margin:0; font-size:1.15rem; }
-  [data-nivel=resultado] #trilha, [data-nivel=area] #rotulo-estado { display:none; }
+  [data-nivel=resultado] #trilha { display:none; }
   #passo { margin-bottom:8px; font-size:.9rem; }
   .prever .escolhas { grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px 10px; }
   .prever .escolhas label { min-width:0; }

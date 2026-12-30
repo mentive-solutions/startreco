@@ -3,14 +3,15 @@
 Mostra onde pode alagar nos próximos 10 dias, com detalhe de 30 metros, nas 248 cidades da região do Guaíba (RS). No resto do Brasil há uma previsão
 com menos detalhe, de 0,9 km. Projeto da Mentive, gratuito e sem fins comerciais. Protótipo em teste: não substitui a Defesa Civil.
 
-Site: https://mentive-solutions.github.io/startreco/
+Site: https://startreco.mentive.com.br/
 
 ## Previsão por cidade, a 30 m (página inicial)
 
 1. **A cada 3 horas** (`pipeline/previsao_30m.py`, workflow `previsao30`): a chuva do Open-Meteo vira água nos 15 mil trechos de rio da bacia, dia a dia, com o
    solo, a evaporação e a água que vem de cima. As medidas da ANA corrigem a conta. Sai o nível da água de cada trecho nos próximos 10 dias.
 2. **Uma vez só, no PC** (`pipeline/export_areas.py`): relevo sem os prédios, drenagem e a suscetibilidade da U-Net, em pacotes pequenos por área.
-3. **No navegador** (`web/src/motor/`): ao tocar em Prever, o aparelho junta os dois e desenha a cidade inteira. Não há servidor.
+3. **No navegador** (`web/src/motor/`): ao abrir uma cidade, o aparelho junta os dois e desenha os 10 dias. Não há servidor. Se nada
+   está previsto nela, o relevo nem é baixado.
 
 Passo a passo, medidas e limites em `docs/ESTADO.md` (Reconstrução a 30 m) e `docs/validacao.md`.
 

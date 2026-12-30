@@ -41,7 +41,7 @@
             </ul>
           </div>
         </div>
-        <button id="prever" class="principal" type="button" hidden>Prever os próximos 10 dias</button>
+        <button id="acao" class="principal" type="button" hidden></button>
 
         <div id="resultado" hidden>
           <div class="dia-topo">
@@ -55,7 +55,7 @@
             <thead class="sr"><tr><th scope="col">Faixa</th><th scope="col">Área</th><th scope="col">Parte da área mostrada</th></tr></thead>
             <tbody id="faixas"></tbody>
           </table>
-          <p id="sem-previsao" class="sem-previsao" hidden><i></i>Sem previsão: fora da bacia do Guaíba</p>
+          <p id="sem-previsao" class="sem-previsao" hidden><i></i><span id="sem-previsao-texto"></span></p>
           <p id="contexto" class="miudo"></p>
           <ul id="avisos" class="avisos"></ul>
         </div>
@@ -89,7 +89,7 @@
       <li><b>Chuva:</b> várias vezes por dia, o StarTreco busca a chuva dos últimos meses e a prevista para os próximos 10 dias.</li>
       <li><b>Rios:</b> calcula, dia a dia, quanto dessa chuva o solo absorve e quanto chega a cada um dos cerca de 15 mil trechos de rio da bacia, somando a água que vem de cima. As medidas diárias da ANA corrigem a conta.</li>
       <li><b>Relevo:</b> quando o rio passa da cheia comum, a água se espalha pelas partes mais baixas ligadas a ele, sem contar a altura dos prédios.</li>
-      <li><b>Mapa:</b> ao tocar em Prever, o seu aparelho junta o relevo da área com o nível dos rios e desenha os 10 dias.</li>
+      <li><b>Mapa:</b> quando você escolhe a cidade, o seu aparelho junta o relevo dela com o nível dos rios e desenha os 10 dias.</li>
     </ol>
     <h3>O que as cores dizem</h3>
     <ul>

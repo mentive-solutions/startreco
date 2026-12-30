@@ -1,7 +1,7 @@
 # Estado técnico do StarTreco (30/12/2026)
 
 Registro do que existe, para o relatório final do projeto. Repositório: https://github.com/mentive-solutions/startreco. Site:
-https://mentive-solutions.github.io/startreco/. Planos: Notion, MENTIVE - StarTreco > Plano v2 (previsão nacional) e Plano v3 (30 m).
+https://startreco.mentive.com.br/. Planos: Notion, MENTIVE - StarTreco > Plano v2 (previsão nacional) e Plano v3 (30 m).
 
 Desde a Fase 6 do Plano v3, a página inicial é a previsão por cidade a 30 m, na região do Guaíba: ver "Reconstrução a 30 m", abaixo. As seções
 daqui até lá são da previsão nacional a 0,9 km, que continua saindo todo dia e fica em `nacional.html`.
@@ -404,13 +404,13 @@ mão. Sem ela, o `previsao30` só avisa e o site sai como antes. Passo a passo e
 ### Fase 5 - Novo fluxo do site (30/12/2026)
 
 Brasil > estado > cidade, com o mapa travado > Prever > resultado de 10 dias na cidade inteira. Nasceu em `web/prever.html` e virou a página inicial
-na Fase 6.
+na Fase 6. O botão Prever saiu logo depois: ver "A cidade abre direto no mapa", abaixo.
 
 | Critério de pronto | Medida |
 | --- | --- |
 | O fluxo inteiro no computador e no celular | `web/e2e/prever.spec.js`: 14 testes em cada um, pelo mapa, pelas listas e pelo teclado |
 | Numa cidade pequena e em Porto Alegre | conferido com os dados de verdade em Campo Bom, Lajeado, Porto Alegre, Viamão, Cachoeira do Sul e São Gabriel (a maior) |
-| Tempo do toque em Prever até o mapa | tabela abaixo: de 1 a 7 s, conforme a cidade |
+| Tempo do toque até o mapa | tabela abaixo: de 1 a 7 s, conforme a cidade |
 | Cores das cidades iguais ao resultado | 24 cidades, da maior à menor área prevista: o mesmo dia nas 24 e os mesmos km² em 22; nas outras 2, até 0,01 km² de diferença, no arredondamento |
 | O Bryam aprovar a tela | aprovada em 29/12, com dois pedidos: as cores pela previsão de 30 m e a cidade inteira no lugar dos blocos |
 
@@ -425,7 +425,7 @@ medida anterior desta fase (0,8 a 0,9 s "com o processador 4 vezes mais lento") 
 
 O que existe agora, em `web/src/prever/`:
 
-- `estado.js`: o caminho fica no endereço (`#/RS/4314902`, e `/previsao` no resultado). Tudo se redesenha a partir dele, então o voltar do
+- `estado.js`: o caminho fica no endereço (`#/RS/4314902` é Porto Alegre). Tudo se redesenha a partir dele, então o voltar do
   navegador, o F5 e um link compartilhado caem no mesmo lugar.
 - `mapa.js`: o mapa fica travado até o resultado. Depois, zoom e arraste ficam livres até 6% além do que cabe na tela. Tocar num ponto do
   resultado diz por escrito a faixa dele.
@@ -447,7 +447,7 @@ adivinhar o bloco e nunca via a cidade toda. Por decisão do Bryam (29/12), quem
 - O mapa da cidade tem no máximo 3.636 pixels de lado, dentro do que os celulares aceitam numa imagem.
 - Fora do município nada é pintado. O que é do município e fica fora da bacia aparece em cinza riscado, com legenda, e não entra nas
   porcentagens.
-- Links antigos com o bloco (`/b3`) abrem a cidade.
+- Links antigos com o bloco (`/b3`) ou com `/previsao` abrem a cidade.
 
 **As cores vêm da previsão de 30 m, não da nacional.** O plano pedia colorir estados e cidades com a previsão nacional (0,9 km). Na comparação de 29/12, com
 as duas previsões do site para os mesmos 10 dias, ela marcou ameaça em 2,2% da área das 248 cidades, na média, e a de 30 m em nenhuma:
@@ -464,7 +464,7 @@ A pessoa veria a cidade em alerta e, ao entrar, um mapa vazio. Por decisão do B
   cidade e os km² de cada faixa. Leva 5 s no PC num dia sem cheia e 30 s com a cheia de maio de 2024 (11 kB).
 - Três tons de vermelho, pelos km² de alagamento previsto no pior dos 10 dias: até 1, de 1 a 10 e mais de 10. Na cheia de maio seriam 83, 72 e 59
   cidades. Os tons se distinguem entre si e do azul também na simulação de daltonismo. Azul é nada previsto; cinza, em breve.
-- O estado leva a cor da cidade mais atingida. A lista de cidades diz o mesmo por escrito, com os km², e a tela da cidade também.
+- O estado leva a cor da cidade mais atingida. A lista de cidades diz o mesmo por escrito, com os km², e a tela da cidade também, enquanto o mapa é montado.
 - Se o resumo falhar, a previsão sai do mesmo jeito e o mapa fica sem as cores. Previsão com mais de um dia de atraso também não colore.
 
 **A previsão muda em poucas horas.** Em 29/12, às 18h07, a chuva prevista pelo Open-Meteo levava um rio de 6.600 km² de bacia a 6 m acima da
@@ -501,6 +501,42 @@ postos de vazão e a régua do Cais Mauá, até o dia anterior. Havia alagamento
 Gabriel, 10,9 km² em 31/12. Resumo e página deram o mesmo dia nas 8 e os mesmos km² em 7; na outra, a diferença é de arredondamento. O Open-Meteo
 somava 163 mm em São Gabriel de 25 a 30/12, 104 deles nos dois últimos dias. O Vacacaí não tem posto próprio entre os usados: quem corrige a conta
 dele é a régua do Jacuí em Passo São Lourenço, que mede também a água de outros rios. Falta comparar a previsão com o que aconteceu.
+
+### A cidade abre direto no mapa (30/12/2026)
+
+O botão Prever saiu, por decisão do Bryam: a previsão já vem pronta do GitHub, e a cor da cidade já mostrava o resultado antes do botão. Agora tocar na
+cidade monta o mapa dos 10 dias, e o Voltar resolve um toque errado.
+
+- Os níveis do endereço são três: Brasil, estado e cidade. Links antigos, com `/previsao` ou com o bloco, abrem a cidade.
+- Se um arquivo não chega, a tela explica e mostra Tentar de novo.
+- Quem passa pelas cidades com as setas do teclado confirma com Enter ou com o botão "Ver o mapa de …". Sem isso, a primeira seta já abriria uma cidade.
+- **Cidade sem nada previsto abre sem baixar o relevo.** O `cidades30.json` ganhou a lista `limpas`: cidades sem nada previsto que ficam inteiras na
+  bacia. Em 30/12 eram 202 das 248. Porto Alegre deixou de baixar 3,5 MB e abriu em 0,3 s no PC, contra 1,3 s antes. As que têm um pedaço fora da bacia
+  continuam pelo cálculo, porque é ele que marca esse pedaço. Se o resumo é de outra previsão ou de outra versão, a página calcula.
+
+### Quanto pesa o Brasil inteiro (30/12/2026)
+
+Contas a partir do que a região do Guaíba (86.535 km², 1% do país) ocupa hoje. São estimativas: o tamanho por km² muda com o relevo.
+
+| O quê | Hoje, no Guaíba | Brasil inteiro | Limite | Cabe? |
+| --- | --- | --- | --- | --- |
+| O que cada pessoa baixa por cidade | metade das cidades até 0,4 MB; a maior, 8 MB | igual: só vem a cidade aberta | | sim |
+| Cálculo no aparelho | por cidade | igual | | sim |
+| Lista de cidades (`areas.json`) | 14 kB comprimido | cerca de 0,3 MB em toda visita | | melhor um arquivo por região |
+| Pacotes do relevo | 44 MB | cerca de 4,3 GB | 1 GB por site no GitHub Pages | não: cabem umas 20 regiões |
+| Visitas | poucas | uns 125 mil mapas calculados por mês | 100 GB por mês no GitHub Pages | aperta numa cheia grande |
+| Rodada da previsão no GitHub | cerca de 1 min | cerca de 1 min por região, várias ao mesmo tempo | grátis em repositório público | sim |
+| Chuva (Open-Meteo, uso gratuito) | cerca de 400 consultas por rodada | cerca de 21 mil por rodada | 10 mil por dia | não, do jeito de hoje |
+
+O que muda antes de crescer, sem pagar nada:
+
+1. **Arquivos por região.** Cada região com a sua lista, os seus pacotes e a sua previsão. O site só lê a região aberta. Fazer já na segunda região.
+2. **Pacotes fora do site principal**, perto de 20 regiões: um repositório com Pages por região (o Pages já libera a leitura por outro site) ou o
+   Cloudflare R2, que tem 10 GB grátis e não cobra a saída de dados. O R2 pede uma conta: decisão do Bryam.
+3. **Chuva passada guardada.** Hoje cada rodada baixa de novo 102 dias por ponto, e isso conta como umas 7 consultas. Guardando o que já passou e
+   pedindo só os dias novos, cada ponto conta como uma: cerca de 2.900 por rodada no país, ou 3 rodadas por dia dentro do limite.
+
+O que continua lento é preparar cada região no PC: uns 5 GB de dados intermediários e uma calibração própria, uma região por vez.
 
 ### Fontes a 30 m e licenças
 

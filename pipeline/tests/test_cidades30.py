@@ -40,8 +40,8 @@ def test_quadros_cobrem_a_cidade_inteira(cena):
 
 def test_soma_so_o_que_e_do_municipio(cena):
     s = cena; conta = lambda m: np.array([np.bincount(x.ravel(), minlength=4) for x in m]) * s["px"]
-    t = C.quadro(s["ar"], s["abre"], s["r0"], s["c0"], s["niv"], ret(s, (0, 512), (0, 512))); assert np.allclose(t[:, 1:], conta(s["mapa"])[:, 1:]) and t[:, 3].max() > 20
-    t = C.quadro(s["ar"], s["abre"], s["r0"], s["c0"], s["niv"], ret(s, (100, 400), (50, 300))); assert np.allclose(t[:, 1:], conta(s["mapa"][:, 100:400, 50:300])[:, 1:])
+    t, fora = C.quadro(s["ar"], s["abre"], s["r0"], s["c0"], s["niv"], ret(s, (0, 512), (0, 512))); assert np.allclose(t[:, 1:], conta(s["mapa"])[:, 1:]) and t[:, 3].max() > 20 and not fora
+    t, _ = C.quadro(s["ar"], s["abre"], s["r0"], s["c0"], s["niv"], ret(s, (100, 400), (50, 300))); assert np.allclose(t[:, 1:], conta(s["mapa"][:, 100:400, 50:300])[:, 1:])
 
 
 def test_fora_da_bacia_nao_conta(cena):
@@ -49,27 +49,28 @@ def test_fora_da_bacia_nao_conta(cena):
 
     def abre(i, j):
         t = s["abre"](i, j); return t and dict(t, susc=np.where(np.arange(A.LADO) + j * A.LADO < s["c0"] + 200, A.FORA, t["susc"]).astype(np.uint8))
-    tudo = ret(s, (0, 512), (0, 512)); t = C.quadro(s["ar"], abre, s["r0"], s["c0"], s["niv"], tudo); assert t[:, 3].max() > 1 and t.sum(1).max() <= 512 * 312 * s["px"] + 1e-6
+    tudo = ret(s, (0, 512), (0, 512)); t, fora = C.quadro(s["ar"], abre, s["r0"], s["c0"], s["niv"], tudo); assert fora and t[:, 3].max() > 1 and t.sum(1).max() <= 512 * 312 * s["px"] + 1e-6
 
 
 def test_dia_sem_agua_nao_e_calculado(cena, monkeypatch):
     s = cena; niv = s["niv"].copy(); niv[3:] = C.ALTO_CM - 1; vezes = []; original = A.preve
     monkeypatch.setattr(C.A, "preve", lambda *a: vezes.append(1) or original(*a))
-    t = C.quadro(s["ar"], s["abre"], s["r0"], s["c0"], niv, ret(s, (0, 512), (0, 512))); assert len(vezes) == 3 and (t[3:] == 0).all() and t[:3, 3].min() > 0
+    t, _ = C.quadro(s["ar"], s["abre"], s["r0"], s["c0"], niv, ret(s, (0, 512), (0, 512))); assert len(vezes) == 3 and (t[3:] == 0).all() and t[:3, 3].min() > 0
     assert (s["mapa"][0] == 3).sum() * s["px"] == pytest.approx(t[0, 3])
 
 
 def previsao(tmp_path, s):
-    """Pasta com a mesma previsão e três cidades: Campo Bom, uma que começa no quadro ao lado e uma no alto do morro, sem água."""
-    ar = json.loads(json.dumps(s["ar"])); r0, c0 = s["r0"], s["c0"]; ar["municipios"].update({"1": dict(nome="Grande", quadros=[[r0, c0 - 512]]), "2": dict(nome="Seca", quadros=[[r0, c0]])})
+    """Pasta com a mesma previsão e quatro cidades: Campo Bom, uma que começa no quadro ao lado e duas no alto do morro, sem água; a última tem um pedaço fora da bacia."""
+    ar = json.loads(json.dumps(s["ar"])); r0, c0 = s["r0"], s["c0"]; ar["municipios"].update({"1": dict(nome="Grande", quadros=[[r0, c0 - 512]]), "2": dict(nome="Seca", quadros=[[r0, c0]]), "3": dict(nome="Seca na divisa", quadros=[[r0, c0]])})
     p = tmp_path / "areas30"; shutil.copytree(f"{FIX}/areas30/l", p / "l"); (p / "areas.json").write_text(json.dumps(ar), encoding="utf-8"); shutil.copytree(f"{FIX}/previsao30", tmp_path / "previsao30")
     y, x = np.unravel_index(np.lib.stride_tricks.sliding_window_view(s["mapa"].max(0)[:, :], (40, 40))[::20, ::20].max((2, 3)).argmin(), (24, 24))
-    seco = ret(s, (y * 20, y * 20 + 40), (x * 20, x * 20 + 40)); return str(p), str(tmp_path / "previsao30"), {CAMPO_BOM: ret(s, (0, 512), (0, 512)), "1": ret(s, (0, 512), (-300, 512)), "2": seco}
+    seco = ret(s, (y * 20, y * 20 + 40), (x * 20, x * 20 + 40)); divisa = dict(type="MultiPolygon", coordinates=[seco["coordinates"], ret(s, (0, 20), (-300, -280))["coordinates"]])
+    return str(p), str(tmp_path / "previsao30"), {CAMPO_BOM: ret(s, (0, 512), (0, 512)), "1": ret(s, (0, 512), (-300, 512)), "2": seco, "3": divisa}
 
 
 def test_resumo_das_cidades(tmp_path, cena):
     a = previsao(tmp_path, cena); r = C.resume(*a); m = C.io_json(f"{a[1]}/niveis30.json")
-    assert r["calculados"] == 3 and set(r["cidades"]) == {CAMPO_BOM, "1"} and r["dias"] == m["dias"] and r["gerado_em"] == m["gerado_em"] and r["versao"] == m["versao"]
+    assert r["calculados"] == 4 and set(r["cidades"]) == {CAMPO_BOM, "1"} and r["limpas"] == ["2"] and r["dias"] == m["dias"] and r["gerado_em"] == m["gerado_em"] and r["versao"] == m["versao"]
     v = (cena["mapa"] == 3).sum((1, 2)) * cena["px"]; cb = r["cidades"][CAMPO_BOM]
     assert cb["dia"] == int(v.argmax()) and cb["km2"][0] == pytest.approx(v.max(), abs=1e-3) and all(x > 0 for x in cb["km2"])
     assert r["cidades"]["1"]["dia"] == cb["dia"] and r["cidades"]["1"]["km2"][0] >= cb["km2"][0]  # os pedaços somam

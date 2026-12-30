@@ -25,6 +25,12 @@ Conferência:
 
 O GitHub Actions alcança o servidor da ANA: em 30/12 vieram 6 dos 7 postos de vazão e a régua do Cais Mauá, com medidas até o dia anterior.
 
+## Endereço do site
+
+`startreco.mentive.com.br`, desde 30/12/2026. O GitHub Pages guarda o domínio em Settings > Pages; na Hostinger, o registro `CNAME` `startreco` aponta
+para `mentive-solutions.github.io`. O endereço antigo (`mentive-solutions.github.io/startreco/`) leva para o novo, com o caminho depois do `#`. O GitHub
+renova o certificado sozinho enquanto o registro existir. Com Enforce HTTPS marcado, quem entra por `http` vai para `https`.
+
 ## Conferência de 27/12/2026 (executor)
 
 A nuvem do executor não lê a lista de runs nem o site (API do GitHub e `github.io` bloqueados para ela);
