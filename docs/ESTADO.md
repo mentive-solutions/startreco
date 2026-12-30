@@ -514,6 +514,19 @@ cidade monta o mapa dos 10 dias, e o Voltar resolve um toque errado.
   bacia. Em 30/12 eram 202 das 248. Porto Alegre deixou de baixar 3,5 MB e abriu em 0,3 s no PC, contra 1,3 s antes. As que têm um pedaço fora da bacia
   continuam pelo cálculo, porque é ele que marca esse pedaço. Se o resumo é de outra previsão ou de outra versão, a página calcula.
 
+### Segunda região: a bacia do rio Chopim, com Francisco Beltrão (30/12/2026)
+
+Escolha do Bryam: o rio Marrecas, que passa por Francisco Beltrão. A região é a bacia inteira do Chopim (7.479 km², 20 cidades no PR e em SC), para
+contar toda a água que chega. **Está pronta no PC e ainda não está no site**: antes, o site e as rotinas `previsao30` e `pages` precisam ler mais de
+uma região. O passo a passo, o que mudou e os limites estão em `docs/regioes.md`.
+
+- O pipeline inteiro aceita `--regiao`. O que muda de uma bacia para outra fica em `pipeline/startreco/regioes.py`; o limite e os rios vêm da ANA.
+- Rios: KGE de 0,73 em Francisco Beltrão nos anos que não entraram no ajuste. Com as réguas, 0,82 para o dia seguinte, na média dos postos.
+- Mapa: na cheia de outubro de 2022, o vermelho cobre 65% das áreas de risco do Serviço Geológico em Beltrão; com o laranja, 76%; com o amarelo, 89%.
+- Pacotes: 178 ladrilhos, 7,8 MB. A previsão de 30/12 saiu com 4 postos transmitindo e nada previsto nos 10 dias.
+- O Guaíba não mudou: cheia comum, cheias de estudo e motor iguais aos que estão no ar.
+- **O túnel de contenção de Beltrão não entra na conta.** O mapa mostra a cidade sem ele, e a página tem de dizer isso.
+
 ### Quanto pesa o Brasil inteiro (30/12/2026)
 
 Contas a partir do que a região do Guaíba (86.535 km², 1% do país) ocupa hoje. São estimativas: o tamanho por km² muda com o relevo.
@@ -571,6 +584,7 @@ dele é publicado.
 
 ### Cuidados para as próximas fases
 
+- Mexeu numa etapa do pipeline? Rodar também com `--regiao chopim`, e conferir que o Guaíba sai igual.
 - O GitHub atrasa os horários marcados: de 26 a 29/12 o `forecast` saiu de 6,6 a 10,9 horas depois da hora. Por isso o `previsao30` roda a cada 3
   horas. Com 60 dias sem atividade no repositório, os horários são desligados. Detalhes em `docs/operacao.md`.
 - O workflow `forecast` usa a Release `model-*` mais recente. O modelo de 30 m precisa de outro prefixo de tag,

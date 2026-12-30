@@ -54,6 +54,8 @@ O workflow `pages` publica os pacotes em `areas30/` (Release `areas30-v1`) e os 
 inicial lê o `areas.json` e o `cidades30.json`; o resto só é baixado quando a pessoa abre uma cidade, pelo `web/src/motor/worker.js`. Todos os inteiros
 são little-endian. Os `.bin` são gzip; o motor também aceita o arquivo que o servidor já entregou descomprimido.
 
+O formato é o mesmo em todas as regiões (`docs/regioes.md`). Hoje o site publica só a do Guaíba.
+
 ### `areas30/areas.json` (`export_areas.py municipios`)
 
 - `versao`: muda quando os trechos de rio mudam. Tem de ser igual à do `niveis30.json`.
@@ -95,6 +97,7 @@ os bytes baixos de todos os pixels primeiro e os altos depois.
 ```
 
 - `dias`: 10 datas no horário de Brasília, a primeira é hoje (o exemplo mostra duas).
+- `nivel_do_guaiba_m`: só na região que tem o lago. O site não usa.
 - `niveis30.bin`: uint16, `dias` × `trechos`, dia a dia: altura da água em cm acima do rio. Zero é sem alagamento.
 - `reguas`: só as que mandaram medida nos últimos 20 dias. A lista pode vir vazia; a previsão sai mesmo assim.
 

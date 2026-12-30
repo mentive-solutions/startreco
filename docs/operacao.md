@@ -23,6 +23,8 @@ Conferência:
    precisam de atenção, porque as cheias extremas saem mais baixas sem as réguas.
 3. "Open-Meteo não respondeu" ou "falhas demais": a previsão do dia não sai e o site mantém a anterior. Rodar de novo à mão.
 
+Isto vale para a região do Guaíba, a única no ar. A da bacia do rio Chopim está pronta no PC (`docs/regioes.md`) e ainda não tem rotina.
+
 O GitHub Actions alcança o servidor da ANA: em 30/12 vieram 6 dos 7 postos de vazão e a régua do Cais Mauá, com medidas até o dia anterior.
 
 ## Endereço do site

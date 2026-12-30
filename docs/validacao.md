@@ -304,8 +304,71 @@ com a NASA serve para os dois, e **a chuva do Open-Meteo entra como vem**.
 - Quadro montado com os ladrilhos contra a conta direta na grade: 99,97% em média em 68 quadros; o pior, em Restinga Sêca, 99,67%. A
   diferença vem do arredondamento para centímetros e decímetros.
 
+## Bacia do rio Chopim (30/12/2026)
+
+Segunda região, com o rio Marrecas e Francisco Beltrão (`docs/regioes.md`). Ajuste com 2006 a 2017; conferência com 2018 a 2025.
+
+### Os rios
+
+| Posto | Área (km²) | KGE no ajuste | KGE na conferência |
+| --- | --- | --- | --- |
+| Marrecas em Francisco Beltrão | 336 | 0,62 | 0,73 |
+| Santana na Balsa do Santana | 1.720 | 0,74 | 0,41 |
+| Chopim em Salto Claudelino | 1.660 | 0,74 | 0,72 |
+| Chopim em Porto Palmeirinha | 3.390 | 0,58 | sem medidas |
+| Chopim em Águas do Verê | 6.700 | 0,76 | 0,27 |
+
+Santana e Verê caem na conferência porque o modelo dá água demais nos anos secos de 2018 a 2021; a correlação continua perto de 0,85. A cheia comum em
+Beltrão sai com 161 m³/s, e a medida fica entre 157 e 160.
+
+Com as medidas do dia, o KGE médio na conferência é 0,82 para o dia seguinte, 0,74 para dois dias, 0,67 para três e 0,58 para cinco. Sem elas, 0,54.
+
+### Duas cheias refeitas com a chuva do Open-Meteo
+
+| Cheia em Beltrão | Medida (m³/s) | Prevista antes de a régua subir (m³/s) |
+| --- | --- | --- |
+| outubro de 2022 | 395 | 264 a 285: acima da cheia comum (161), apareceria no mapa |
+| outubro de 2023 | 359 | 148 a 168: no limite da cheia comum. Com a régua, 209 a 224 |
+
+O aviso sai, mas com menos água do que veio. Chuva em grade mais fina (0,25°) não melhorou. É chuva já ocorrida: o erro da previsão de chuva soma-se a
+este.
+
+### O mapa contra o estudo de Farias e Mendonça (2019)
+
+O estudo usou o HEC-RAS com curvas de nível de 1 m no centro de Beltrão. A altura da calha foi escolhida com ele, então as cheias de 2 e 10 anos não
+são uma conferência independente.
+
+| Cheia de | Água no estudo (m) | Diferença do nosso nível (m) |
+| --- | --- | --- |
+| 2 anos | 544 | +0,7 |
+| 5 anos | 545 | +0,1 |
+| 10 anos | 545,5 | -0,1 |
+| 20 a 100 anos | 547 a 549 | -1,3 a -2,6 |
+
+O nosso mapa marca cerca de 65% da área alagada do estudo (IoU perto de 0,40). As cheias muito raras saem baixas, como no Guaíba.
+
+### O mapa contra as áreas de risco do Serviço Geológico
+
+Esta é a conferência independente: 8 setores de risco de inundação de Francisco Beltrão, mapeados em campo em 2013, com 1,42 km² e 1.067 moradias. Mapa
+com a vazão de outubro de 2022 (2,5 vezes a cheia comum), por `validate_30m.py risco`.
+
+| Faixa | Área de risco coberta |
+| --- | --- |
+| Vermelho | 65% |
+| Com o laranja | 76% |
+| Com o amarelo | 89% |
+
+Dois setores vão mal. A Travessa Lauro B. Baggio (São Miguel), num córrego pequeno, fica toda de fora. Na Avenida Guaratinguetá o vermelho cobre 23%, e as
+três faixas juntas, 76%.
+
+### Os pacotes
+
+Quadros montados com os ladrilhos contra a conta direta na grade: 99,98% dos pixels iguais.
+
 ## Fontes
 
+- Serviço Geológico do Brasil, áreas de risco de Francisco Beltrão (2013): https://rigeo.sgb.gov.br/handle/doc/20126
+- Farias e Mendonça (2019), cheias em Francisco Beltrão: https://revistas.uminho.pt/index.php/physisterrae/article/download/405/2321/3060
 - Copernicus Emergency Management Service, Rapid Mapping: https://mapping.emergency.copernicus.eu/activations/EMSR720
 - API pública do CEMS: https://mapping.emergency.copernicus.eu/about/how-to-harvest-cems-mapping-data/emergency-response-data/
 - Open-Meteo Historical Weather API (ERA5).
