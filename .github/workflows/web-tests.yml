@@ -45,7 +45,7 @@ jobs:
         run: |
           for f in lighthouse/*.json; do
             [ -f "$f" ] && [ "$(basename "$f")" != manifest.json ] || continue
-            node -e "const r=require('./'+process.argv[1]);const c=r.categories;console.log(Object.keys(c).map(k=>k+': '+Math.round(c[k].score*100)).join(' | '));const a=r.audits;console.log('LCP',a['largest-contentful-paint'].displayValue,'| peso',a['total-byte-weight'].displayValue)" "$f" | tee -a "$GITHUB_STEP_SUMMARY"
+            node -e "const r=require('./'+process.argv[1]);const c=r.categories;console.log(r.requestedUrl);console.log(Object.keys(c).map(k=>k+': '+Math.round(c[k].score*100)).join(' | '));const a=r.audits;console.log('LCP',a['largest-contentful-paint'].displayValue,'| peso',a['total-byte-weight'].displayValue)" "$f" | tee -a "$GITHUB_STEP_SUMMARY"
           done
       - uses: actions/upload-artifact@v4
         if: always()
