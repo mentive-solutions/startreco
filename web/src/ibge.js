@@ -1,4 +1,4 @@
-// Limites e nomes do IBGE, usados por navegar.html e prever.html.
+// Limites e nomes do IBGE, usados por navegar.html e index.html.
 export const IBGE = 'https://servicodados.ibge.gov.br/api';
 const GEO = 'formato=application/vnd.geo+json';
 

@@ -1,4 +1,4 @@
-// prever.html: Brasil → estado → cidade, com o mapa travado → previsão de 10 dias a 30 m, feita no navegador.
+// index.html: Brasil → estado → cidade, com o mapa travado → previsão de 10 dias a 30 m, feita no navegador.
 import '../style.css';
 import './prever.css';
 import { bbox } from '../ibge.js';
@@ -101,7 +101,7 @@ function tela(titulo, passo) {
   mostra('prever', onde === 'area' || onde === 'prevendo');
   mostra('resultado', onde === 'resultado');
   mostra('limites', onde === 'area' || onde === 'resultado');
-  mostra('mapa-nacional', onde === 'estado' && !cobertos().has(rota.uf));
+  mostra('mapa-nacional', onde === 'brasil' || (onde === 'estado' && !cobertos().has(rota.uf)));
   $('prever').disabled = onde === 'prevendo'; $('prever').textContent = onde === 'prevendo' ? 'Calculando os 10 dias…' : 'Prever os próximos 10 dias';
   $('sel-estado').value = rota.uf || ''; $('sel-cidade').value = rota.cidade || '';
   trilha();

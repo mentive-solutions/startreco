@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 const fx = (n) => readFileSync(fileURLToPath(new URL(`./fixtures/${n}`, import.meta.url)));
 const PNG = fx('dia.png');
 
+// nacional.html: a previsão nacional a 0,9 km, com a linha do tempo de 16 dias.
 // Datas como o site calcula (fuso de Brasília), a partir de hoje.
 const isoDia = (i) => { const d = new Date(); d.setDate(d.getDate() + i); return d.toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); };
 const DIAS = Array.from({ length: 16 }, (_, i) => isoDia(i));
@@ -55,7 +56,7 @@ const semErroReal = (erros) => erros.filter((e) => !/WebGL|GPU|swiftshader|Autom
 test('carrega o mapa, a camada do dia e o aviso de camada provisória', async ({ page }) => {
   const erros = await simular(page);
   const pecaHoje = page.waitForRequest((r) => r.url().includes(`${DIAS[0]}_00.png`));
-  await page.goto('./');
+  await page.goto('./nacional.html');
   await expect(page.locator('#legenda')).toBeVisible();
   await pecaHoje;
   await expect(page.locator('#camada-info')).toContainText('unet-v2 (model-v2)');
@@ -67,7 +68,7 @@ test('carrega o mapa, a camada do dia e o aviso de camada provisória', async ({
 
 test('busca um município, mostra chuva e área com ameaça e troca o dia', async ({ page }) => {
   const erros = await simular(page);
-  await page.goto('./');
+  await page.goto('./nacional.html');
   await expect(page.locator('#legenda')).toBeVisible();
   await expect(page.locator('#lista-regioes option')).toHaveCount(4);
   await page.locator('#regiao').fill('Porto Alegre - RS');
@@ -91,7 +92,7 @@ test('busca um município, mostra chuva e área com ameaça e troca o dia', asyn
 
 test('estado mostra os municípios com mais área e baixa o CSV', async ({ page }) => {
   const erros = await simular(page);
-  await page.goto('./');
+  await page.goto('./nacional.html');
   await expect(page.locator('#lista-regioes option')).toHaveCount(4);
   await page.locator('#regiao').fill('Rio Grande do Sul (estado)');
   await page.locator('#busca button[type=submit]').click();
@@ -106,7 +107,7 @@ test('estado mostra os municípios com mais área e baixa o CSV', async ({ page 
 
 test('região que não existe e município sem ameaça', async ({ page }) => {
   await simular(page);
-  await page.goto('./');
+  await page.goto('./nacional.html');
   await expect(page.locator('#lista-regioes option')).toHaveCount(4);
   await page.locator('#regiao').fill('Atlântida');
   await page.locator('#busca button[type=submit]').click();
@@ -118,15 +119,16 @@ test('região que não existe e município sem ameaça', async ({ page }) => {
 
 test('sem previsão publicada, o site avisa e segue com a chuva', async ({ page }) => {
   const erros = await simular(page, { semPrevisao: true });
-  await page.goto('./');
+  await page.goto('./nacional.html');
   await expect(page.locator('#camada-info')).toContainText('ainda não foi gerada');
   await expect(page.locator('#legenda')).toBeHidden();
   expect(semErroReal(erros).filter((e) => !/404/.test(e))).toEqual([]);
 });
 
-test('página Sobre abre e fecha', async ({ page }) => {
+test('página Sobre abre e fecha, e a previsão por cidade fica a um toque', async ({ page }) => {
   await simular(page);
-  await page.goto('./');
+  await page.goto('./nacional.html');
+  await expect(page.locator('.detalhada a')).toHaveAttribute('href', './');
   await page.locator('#abrir-sobre').click();
   await expect(page.locator('#sobre')).toBeVisible();
   await expect(page.locator('#sobre')).toContainText('Limites conhecidos');

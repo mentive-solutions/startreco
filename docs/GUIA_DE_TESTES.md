@@ -1,66 +1,83 @@
-# Guia de testes do StarTreco (a partir de 28/12/2026)
+# Guia de testes do StarTreco (a partir de 30/12/2026)
 
 Site: https://mentive-solutions.github.io/startreco/
 
-O StarTreco mostra, para cada um dos próximos 16 dias, as áreas do Brasil onde a chuva prevista pode levar
-água além de 30 cm. É um protótipo: o objetivo destes testes é achar o que está errado, não confirmar que
-está certo.
+O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com detalhe de 30 metros, nas 248 cidades da região do Guaíba (RS).
+É um protótipo: o objetivo destes testes é achar o que está errado, não confirmar que está certo.
 
 ## Antes de começar
 
-- A previsão é refeita todo dia às 06h (Brasília). Na caixa do painel aparece "Atualizada em …" e o modelo
-  usado. Se a data for de ontem ou antes, o run do dia falhou: anote isso primeiro.
-- Enquanto a validação contra cheia observada não estiver completa, o painel mostra o aviso **Camada
-  provisória** com o motivo. Isso é esperado nesta fase.
-- Teste no celular e no computador. No celular, o mapa usa a imagem em quatro partes.
+- A previsão é refeita todo dia. O horário marcado é 05h40 (Brasília), mas o GitHub tem atrasado as rotinas, e ela pode sair só à tarde. No
+  resultado aparece "Previsão feita em …". De manhã, é normal a página avisar que a previsão é de ontem; de anteontem ou antes, é falha: anote.
+- O aviso de protótipo com previsão provisória, no rodapé, é esperado.
+- Teste no celular e no computador. Um celular simples ajuda mais: o cálculo é feito no aparelho, e isso ainda não foi medido num deles.
 
 ## Como usar
 
-1. **Busca:** digite um estado ou município e escolha da lista ("Porto Alegre - RS", "Rio Grande do Sul
-   (estado)"). Clique em Ver. O mapa vai até a região e desenha o contorno.
-2. **Linha do tempo:** arraste o controle "Dia da previsão" ou clique numa barra do gráfico. No gráfico, as
-   setas do teclado trocam o dia; Home e End vão ao primeiro e ao último.
-3. **Painel da região:** barras azuis = chuva prevista por dia (mm); linha vermelha = % da área da região
-   com ameaça. Abaixo: a área com ameaça no dia escolhido e, para estados, os 5 municípios com mais área
-   (clique num nome para ir até ele). "Baixar resumo da região (CSV)" baixa a série de 16 dias.
-4. **Sobre:** botão no topo, com como funciona, limites e licenças.
+1. **Estado:** toque no Rio Grande do Sul, no mapa, ou escolha na lista. Os outros estados estão em cinza, "em breve".
+2. **Cidade:** toque na cidade ou escolha na lista. Vermelho é alagamento previsto em algum dos 10 dias, mais escuro quanto maior a área; azul é
+   nada previsto; cinza é em breve.
+3. **Prever:** o aparelho calcula os 10 dias e pinta a cidade inteira. Até aqui o mapa fica travado.
+4. **Resultado:** o zoom e o arraste ficam livres. Troque o dia nos botões ou em Reproduzir, e toque num ponto do mapa para ler o que está previsto
+   ali.
+5. **Voltar:** do resultado ou da cidade, volta à lista de cidades; dali, ao Brasil. O voltar do navegador também funciona, e o endereço pode ser
+   copiado e enviado.
+
+| No mapa do resultado | O que quer dizer |
+| --- | --- |
+| Vermelho | alagamento previsto |
+| Laranja | pode alagar, chance alta: até 200 m da água prevista e até 1,5 m acima dela |
+| Amarelo riscado | pode alagar, chance baixa, fique de olho: até 500 m e até 5 m acima |
+| Cinza riscado | sem previsão: fora da bacia do Guaíba |
 
 ## O que conferir
 
-- A camada troca de verdade quando o dia muda, sem piscar em branco e sem ficar presa num dia.
-- As cores seguem a legenda (baixa, média, alta) e aparecem só em terra: rio, lago e represa não devem ficar
-  coloridos (correção de 27/12).
-- Dia com muita chuva no gráfico deve ter mais área com ameaça que um dia seco na mesma região (o efeito
-  aparece com até alguns dias de atraso, porque o modelo usa a chuva acumulada de 5 dias).
-- Os números do painel batem com o que se vê no mapa (região sem cor = "Nenhuma área com ameaça").
-- O CSV abre no Excel ou no Sheets, com uma linha por dia.
-- Mensagens de erro claras quando a internet falha (desligue o Wi-Fi e busque uma região).
+- A cor da cidade no mapa do estado combina com o resultado: cidade azul não mostra vermelho em nenhum dia, e os km² da lista são os do pior dia.
+- O mapa muda quando o dia muda, e as barrinhas dos botões acompanham.
+- O contorno azul é o da cidade, e nada é pintado fora dele.
+- As cores seguem os rios e as partes baixas. Morro pintado, ou várzea sem cor ao lado de várzea pintada, é erro: anote o ponto.
+- No mesmo rio, a cheia desce: a cidade de cima alaga antes da de baixo.
+- O tempo entre tocar em Prever e o mapa aparecer. Num computador, com internet de 9 Mbit/s, vai de 1 a 7 segundos.
+- Mensagens claras quando a internet falha: desligue o Wi-Fi, toque em Prever, ligue de novo e tente outra vez.
 
 ## Casos sugeridos
 
 | # | Onde | Por que | O que esperar |
 | --- | --- | --- | --- |
-| 1 | Porto Alegre - RS | Referência da validação (maio/2024) e bacia fora do treino | Cor nas margens do Guaíba e do Jacuí, nada no centro alto da cidade |
-| 2 | O estado com mais chuva no gráfico nos próximos dias (comece por Rio Grande do Sul e Paraná) | Chuva forte prevista | A área com ameaça sobe depois dos dias de chuva e cai depois; os municípios do topo ficam perto de rios |
-| 3 | Foz do Iguaçu - PR | Represa de Itaipu e o rio Paraná | A represa e o rio não ficam coloridos; só as margens baixas, se houver chuva |
-| 4 | Manaus - AM | Planície do Amazonas na estação chuvosa | Bastante área nas várzeas; anote se parecer exagerado em relação ao que se sabe da cheia atual |
-| 5 | Um município do semiárido sem chuva prevista (por exemplo, Petrolina - PE) | Controle negativo | Nenhuma ou quase nenhuma área com ameaça |
+| 1 | A cidade com o vermelho mais escuro no dia | É a mais atingida | Os mesmos km² na lista, no texto da cidade e no pior dia do resultado |
+| 2 | Porto Alegre | A maior cidade, com o Guaíba ao lado | Com o Guaíba alto, ilhas e margens baixas alagam primeiro; o alto da cidade fica sem cor |
+| 3 | Campo Bom ou Lajeado | Cidades pequenas à beira de rios que sobem rápido | Resultado em cerca de 1 segundo |
+| 4 | São Gabriel ou Viamão | Parte da cidade fica fora da bacia | Cinza riscado nessa parte, e as porcentagens só da outra |
+| 5 | São Paulo (estado) | Ainda sem previsão detalhada | "Em breve", com o caminho para o mapa nacional |
+
+A melhor conferência é depois da chuva: anote o que o mapa previa e compare com o que aconteceu, com o nível dos rios (ANA) e com os avisos da Defesa
+Civil.
 
 ## Limites conhecidos
 
-- O modelo aprendeu com água observada por satélite (JRC, 1984-2021), não com manchas de cada cheia.
-- A validação só tem, por enquanto, um trecho do Taquari em maio/2024 (47 km²): ainda não mede Porto Alegre.
-  Nela, a U-Net com a camada física empata com uma regra simples (terrenos até 5 m acima do rio).
-- Grade de cerca de 0,9 km: não mostra ruas nem imóveis.
-- A chuva prevista tem incerteza, que cresce com os dias; os últimos dias da linha do tempo valem menos.
-- Não considera barragens operando, bombas, comportas nem maré.
-- Não substitui a Defesa Civil.
+- A previsão de chuva muda em poucas horas, e o erro dela ainda não foi medido. Os últimos dias valem menos.
+- Cheias extremas saem menores do que são. No teste com maio de 2024, parte do Centro Histórico de Porto Alegre alagou e não foi marcada.
+- Bueiros e a rede de esgoto da chuva não entram na conta: uma rua pode alagar mesmo sem cor no mapa.
+- Diques, muros e bombas podem segurar a água ou falhar, e mudar o resultado.
+- Não substitui a Defesa Civil. Emergência: 199 (Defesa Civil) ou 193 (Bombeiros).
+
+## O mapa nacional
+
+O link "Ver o mapa nacional, com menos detalhe" aparece na tela do Brasil e nos estados sem previsão detalhada. Ele abre a previsão anterior, do
+país todo, com grade de cerca de 0,9 km e linha do tempo de 16 dias. Na região do Guaíba ela pode discordar da previsão por cidade: vale a por
+cidade.
+
+O que conferir nele:
+
+- A busca leva à região e desenha o contorno; o controle "Dia da previsão" troca a camada.
+- Rio, lago e represa não ficam coloridos.
+- Um município do semiárido sem chuva prevista (por exemplo, Petrolina - PE) tem nenhuma ou quase nenhuma área com ameaça.
 
 ## Como anotar um problema
 
 Crie uma tarefa nova no Notion, no projeto **MENTIVE - StarTreco**, com:
 
-- **Nome:** verbo + o problema (ex.: "Corrigir camada que não troca no dia 5 no celular").
+- **Nome:** verbo + o problema (ex.: "Corrigir mapa que não troca no dia 5 no celular").
 - **Executor:** Duet, se for para o Claude corrigir; Bryam, se for só para registrar.
-- **Corpo:** região, dia escolhido, aparelho e navegador, o que esperava, o que viu e, se der, um print.
+- **Corpo:** o endereço da página (ele guarda a cidade), o dia escolhido, aparelho e navegador, o que esperava, o que viu e, se der, um print.
 - **Prioridade:** Alta se o site não abre ou mostra algo enganoso; Média para o resto.

@@ -31,7 +31,7 @@ export function piorDia(tabela) {
 
 const deQuando = (previsao, hoje) => { const de = hojeIso(new Date(previsao.gerado_em)); return { de, atraso: Math.round((meioDia(hoje) - meioDia(de)) / 864e5) }; };
 
-/** Cor de uma cidade, de 1 (clara) a 3 (escura), pelos km² de alagamento previsto no pior dos 10 dias. As faixas estão na legenda do prever.html. */
+/** Cor de uma cidade, de 1 (clara) a 3 (escura), pelos km² de alagamento previsto no pior dos 10 dias. As faixas estão na legenda do index.html. */
 export const grau = (x) => (x > 10 ? 3 : x > 1 ? 2 : 1);
 
 /** O que o mapa de estados e cidades mostra da previsão atual: { cidades, texto }. resumo: o cidades30.json. Previsão velha não colore nada. */

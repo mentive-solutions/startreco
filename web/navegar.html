@@ -3,17 +3,20 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/svg+xml" href="./src/icone.svg" />
   <title>StarTreco · Inundação nos próximos 10 dias por cidade</title>
   <meta name="description" content="Protótipo da Mentive: escolha o estado, a região e a cidade para ver quanto a chuva prevista dos próximos 10 dias pode inundar." />
 </head>
 <body class="nav">
   <header class="topo">
     <div class="marca"><strong>StarTreco</strong> <span>inundação nos próximos 10 dias · protótipo</span>
-      <a class="link-sobre" href="./">Linha do tempo por dia</a></div>
+      <a class="link-sobre" href="./">Previsão por cidade</a>
+      <a class="link-sobre" href="./nacional.html">Linha do tempo por dia</a></div>
   </header>
   <main>
     <div id="mapa" role="region" aria-label="Mapa do Brasil: escolha um estado, depois uma região e uma cidade"></div>
     <section class="painel" aria-live="polite">
+      <p class="detalhada">Na região do Guaíba (RS), use a <a href="./">previsão por cidade</a>: ela tem detalhe de 30 metros e pode discordar deste mapa.</p>
       <nav class="trilha" aria-label="Onde você está">
         <button id="voltar-brasil" type="button">Brasil</button>
         <button id="trilha-estado" class="trilha-passo" type="button" hidden></button>

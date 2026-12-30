@@ -1,10 +1,12 @@
 {
   "ci": {
     "collect": {
-      "startServerCommand": "npx vite preview --host 127.0.0.1 --port 4173 --strictPort",
+      "startServerCommand": "npm run lighthouse:site",
       "startServerReadyPattern": "4173",
       "url": [
-        "http://127.0.0.1:4173/"
+        "http://127.0.0.1:4173/",
+        "http://127.0.0.1:4173/?tela=resultado#/RS/4303905/previsao",
+        "http://127.0.0.1:4173/nacional.html"
       ],
       "numberOfRuns": 3,
       "settings": {

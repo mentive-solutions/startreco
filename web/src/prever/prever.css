@@ -1,4 +1,4 @@
-/* prever.html. Computador: painel à esquerda, mapa à direita. Celular: mapa em cima, painel embaixo. */
+/* index.html, o fluxo por cidade. Computador: painel à esquerda, mapa à direita. Celular: mapa em cima, painel embaixo. */
 .prever { --vermelho:#c81818; --laranja:#f97316; --amarelo:#facc15; --risco:#a16207; line-height:1.4; }
 .prever .topo { flex-wrap:nowrap; padding:10px 16px; }
 .prever .link-sobre { min-height:36px; padding:4px 14px; font-size:.9rem; margin:0; }
@@ -64,7 +64,7 @@ i.amarelo { background:repeating-linear-gradient(135deg, var(--risco) 0 2px, #fd
 .faixas tr + tr > * { border-top:1px solid #e2e8f0; }
 .sem-previsao { display:flex; align-items:center; gap:10px; margin:0; padding:8px 0; border-top:1px solid #e2e8f0; }
 .sem-previsao i { flex:none; width:22px; height:22px; border:2px solid #475569; border-radius:4px; background:repeating-linear-gradient(45deg, #64748b 0 2px, #e2e8f0 2px 7px); }
-.miudo { margin:8px 0 0; font-size:.82rem; color:var(--suave); }
+.miudo { margin:8px 0 0; font-size:.82rem; color:var(--suave); } .miudo a { color:var(--azul); }
 .avisos { margin:10px 0 0; padding:0; list-style:none; }
 .avisos li { padding:8px 12px; border-radius:8px; background:#fffbeb; color:#78350f; font-size:.88rem; }
 .avisos li + li { margin-top:6px; }
@@ -74,6 +74,7 @@ i.amarelo { background:repeating-linear-gradient(135deg, var(--risco) 0 2px, #fd
 
 /* mapa */
 .prever .maplibregl-ctrl-attrib { font-size:11px; }
+.prever .maplibregl-ctrl-attrib a { text-decoration:underline; }
 .carregando { position:absolute; top:12px; left:50%; transform:translateX(-50%); margin:0; padding:6px 14px; border-radius:8px; background:var(--fundo); color:#fff; font-size:.85rem; }
 .maplibregl-popup.dica { pointer-events:none; }
 .maplibregl-popup.dica .maplibregl-popup-content { padding:5px 10px; background:var(--fundo); color:#fff; font:600 .85rem/1.3 system-ui, sans-serif; border-radius:6px; }

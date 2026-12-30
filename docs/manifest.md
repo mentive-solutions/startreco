@@ -1,6 +1,7 @@
 # Formato da previsão publicada (`forecast/latest/`)
 
-Os arquivos da versão de 30 m (página Prever) estão no fim deste documento.
+Estes arquivos são da previsão nacional, lidos por `nacional.html` e `navegar.html`. Os da previsão por cidade a 30 m, lidos pela página inicial
+(`index.html`), estão no fim deste documento.
 
 O workflow `forecast` gera uma pasta com um `manifest.json` e uma imagem PNG por dia, publicada pelo
 workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/latest/`.
@@ -49,7 +50,8 @@ workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/late
 
 ## Versão de 30 m: pacotes de área e níveis do dia
 
-Lidos pelo `web/src/motor/worker.js`. Todos os inteiros são little-endian. Os `.bin` são gzip; o motor também aceita o arquivo que o servidor já
+O workflow `pages` publica os pacotes em `areas30/` (Release `areas30-v1`) e os níveis do dia em `previsao30/` (Release `previsao30-latest`). A página
+inicial lê o `areas.json` e o `cidades30.json`; o resto só é baixado depois do toque em Prever, pelo `web/src/motor/worker.js`. Todos os inteiros são little-endian. Os `.bin` são gzip; o motor também aceita o arquivo que o servidor já
 entregou descomprimido.
 
 ### `areas30/areas.json` (`export_areas.py municipios`)

@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test",
-    "lighthouse": "npx --yes @lhci/cli@0.15.x autorun"
+    "lighthouse": "npx --yes @lhci/cli@0.15.x autorun",
+    "lighthouse:site": "node -e \"require('fs').cpSync('e2e/fixtures/motor', 'dist', { recursive: true })\" && vite preview --host 127.0.0.1 --port 4173 --strictPort"
   },
   "dependencies": {
     "maplibre-gl": "^6.23.1"
