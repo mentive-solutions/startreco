@@ -2,7 +2,7 @@
 
 Cada etapa grava em --out e pode rodar num processo separado; a divisão e a água vêm antes dos eventos:
     python pipeline/labels_cheias.py divisao       treino, validação e teste, por sub-bacia
-    python pipeline/labels_cheias.py agua          água permanente (JRC GSW), nas duas grades
+    python pipeline/labels_cheias.py agua          água permanente (JRC GSW) na grade da região e, no Guaíba, na da Bahia
     python pipeline/labels_cheias.py ufrgs_s2      maio/2024, Sentinel-2 validada à mão (o rótulo principal)
     python pipeline/labels_cheias.py ufrgs_planet  maio/2024, extensão máxima reconstruída (Planet/Skysat + FABDEM)
     python pipeline/labels_cheias.py emsr720       maio/2024, Copernicus EMS, vale do Taquari
@@ -22,7 +22,7 @@ import numpy as np
 import rasterio
 from rasterio.features import rasterize
 from data_static_30m import UFRGS, Medidor
-from startreco import hydro30, io, sources30
+from startreco import hydro30, io, regioes, sources30
 from startreco.grid import GRID_BAHIA, GRID_GUAIBA
 
 log = logging.getLogger("labels_cheias")
@@ -143,9 +143,9 @@ def divisao(out):
                 fonte="Divisão Hidrográfica Nacional (IBGE e ANA), nível micro; municípios da base da UFRGS")
 
 
-def agua(out):
+def agua(out, reg=regioes.GUAIBA):
     res = {}
-    for nome, grid in (("guaiba", GRID_GUAIBA), ("bahia", GRID_BAHIA)):
+    for nome, grid in ((reg.nome, reg.grid), *((("bahia", GRID_BAHIA),) if reg is regioes.GUAIBA else ())):
         oc = sources30.gsw_occurrence(grid)
         m = np.where(np.isfinite(oc), oc > OCORRENCIA_PERM, True)  # sem dado é mar aberto
         grava(out, f"agua_{nome}", m, grid); res[nome] = round(km2_raster(m, grid))
@@ -355,12 +355,11 @@ ETAPAS = dict(divisao=divisao, agua=agua, ufrgs_s2=ufrgs_s2, ufrgs_planet=ufrgs_
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("etapa", choices=list(ETAPAS))
-    ap.add_argument("--out", default="out/labels30")
-    a = ap.parse_args()
+    a = regioes.argumentos(ap, out="labels30"); assert a.etapa == "agua" or a.reg is regioes.GUAIBA, "fora do Guaíba só há a etapa agua"
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     os.makedirs(a.out, exist_ok=True)
     with Medidor() as m:
-        meta = ETAPAS[a.etapa](a.out)
+        meta = agua(a.out, a.reg) if a.etapa == "agua" else ETAPAS[a.etapa](a.out)
     meta.update(etapa=a.etapa, **m.info(), generated_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     if a.etapa != "conferir":
         io.write_meta(f"{a.out}/meta_{a.etapa}.json", meta)

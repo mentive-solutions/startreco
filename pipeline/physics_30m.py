@@ -2,18 +2,18 @@
 
 Tudo é calculado na bacia inteira, para a água poder cruzar o limite dos blocos.
 O chão é o ANADEM menos os prédios: ele só desconta a vegetação, e numa cidade densa mede quase no telhado.
-Uso: python pipeline/physics_30m.py --static out/static30 --out out/fisica30
+Uso: python pipeline/physics_30m.py [--regiao chopim]
 Saída: barreira.tif (uint16, cm acima do rio; 65535 = a água não chega), trecho.tif (int32), trechos.npz (por trecho:
 seguinte, comprimento, área a montante, curva-número média a montante, cota do leito, centro da bacia local, água
-permanente se for lago, curva cota × volume por km) e meta.json.
+permanente se for lago, curva cota × volume por km) e meta.json. Na região com córregos, também barreira_corrego.tif e corrego.tif, e os
+trechos deles vêm depois dos rios no trechos.npz (rios: onde começam; incl: inclinação; pico: quantas vezes o pico passa da média do dia).
 """
 import argparse, datetime as dt, json, logging, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import numpy as np
 from data_static_30m import Medidor, save
 from forecast import CN, curve_number
-from startreco import hydro30, io, physics30
-from startreco.grid import GRID_GUAIBA
+from startreco import hydro30, io, physics30, regioes, vazao30
 
 log = logging.getLogger("physics_30m")
 PREDIO = 0.6        # parte da altura do prédio que aparece no ANADEM (docs/validacao.md)
@@ -83,6 +83,33 @@ def calcula(dem, d8, stream, grid, cn, agua=None, limite=None):
     return B, novo[R], t
 
 
+def corregos(dem, d8, acc, rio, limite, km2, grid, cn, primeiro):
+    """A camada dos córregos da bacia: de km2 de área a montante até virar rio. A água sai pelo caminho de menor barreira, e o chão que ela
+    alcança primeiro a partir de um rio fica com o rio. Devolve (B, R, tabela), com os trechos numerados a partir de primeiro."""
+    flw = hydro30.raster(d8, grid); fio = (acc >= km2) & ~rio & limite; todos = fio | rio
+    leito = hydro30.river_profile(d8, dem, todos, grid)
+    hand = hydro30._hand(flw.idxs_ds, flw.idxs_seq, todos.ravel(), leito.ravel()).reshape(dem.shape); hand[~np.isfinite(dem)] = np.nan
+    lab, prox, km = physics30._trechos(flw.idxs_ds, flw.idxs_seq, fio.ravel(), _passo_km(flw, grid), physics30.MAX_KM)
+    n = len(prox); i = np.flatnonzero(fio); alto, baixo = np.full(n, -np.inf), np.full(n, np.inf)
+    np.maximum.at(alto, lab[i], leito.ravel()[i]); np.minimum.at(baixo, lab[i], leito.ravel()[i]); alto[0] = baixo[0] = 0
+    lab[rio.ravel()] = n  # todos os rios num trecho só, que disputa o chão com os córregos e depois sai
+    bacia = physics30._bacias(flw.idxs_ds, flw.idxs_seq, lab).reshape(dem.shape); lab = lab.reshape(dem.shape)
+    B, R = physics30.barreira(hand, lab, int(physics30.HMAX_CORREGO * 100))
+    t, _ = tabela(lab, bacia, np.append(prox, 0).astype(prox.dtype), np.append(km, 1).astype(km.dtype), cn, np.where(todos, leito, 0), B, R, grid)
+    t = {k: v[1:n] for k, v in t.items()}
+    t.update(incl=physics30.inclinacao_dos_corregos(prox, km, alto, baixo)[1:], pico=physics30.pico_do_dia(t["area_km2"]))
+    t["prox"] = np.where(t["prox"] > 0, t["prox"] + primeiro - 1, 0)
+    fora = (R == n) | (R == 0) | ~limite; R = np.where(fora, 0, R + primeiro - 1).astype(np.int32); B[fora] = physics30.SEM_B
+    log.info("%d trechos de córrego", n - 1)
+    return B, R, t
+
+
+def com_corregos(t, c):
+    """A tabela dos rios com a dos córregos no fim. O fim de um córrego não deságua em ninguém: a água dele já está na conta do rio."""
+    t = dict(t, incl=vazao30.inclinacao(t), pico=np.ones(len(t["prox"])))
+    return {**{k: np.concatenate((v, c[k].astype(v.dtype))) for k, v in t.items()}, "rios": np.int64(len(t["prox"]))}
+
+
 def _passo_km(flw, grid):
     """Distância (km) de cada pixel até o seguinte."""
     ds = flw.idxs_ds; W = grid.width; i = np.arange(ds.size, dtype=ds.dtype)
@@ -94,23 +121,24 @@ def _passo_km(flw, grid):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--static", default="out/static30")
-    ap.add_argument("--labels", default="out/labels30", help="de onde vem a água permanente (agua_guaiba.tif)")
-    ap.add_argument("--out", default="out/fisica30")
     ap.add_argument("--com-predios", action="store_true", help="usa o relevo como ele vem, sem tirar os prédios")
-    a = ap.parse_args()
+    a = regioes.argumentos(ap, static="static30", labels="labels30", out="fisica30")  # labels: a água permanente (agua_<região>.tif)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    os.makedirs(a.out, exist_ok=True); g = GRID_GUAIBA
+    os.makedirs(a.out, exist_ok=True); g = a.reg.grid
     rd = lambda n: io.load(f"{a.static}/{n}.tif")
     with Medidor() as med:
-        agua = io.load(f"{a.labels}/agua_guaiba.tif") == 1
+        agua = io.load(f"{a.labels}/agua_{a.reg.nome}.tif") == 1 if a.reg.lago else None  # sem lago com régua, represa é rio
         dem = rd("dem") if a.com_predios else chao(rd("dem"), rd("predios"))
-        B, R, t = calcula(dem, rd("fdir"), rd("stream") > 0, g, curva_numero(a.static), agua, rd("bacia") > 0)
+        d8, rio, limite, cn = rd("fdir"), rd("stream") > 0, rd("bacia") > 0, curva_numero(a.static)
+        B, R, t = calcula(dem, d8, rio, g, cn, agua, limite); n_rios, rios_km = len(t["prox"]), float(t["km"].sum())
         save(a.out, "barreira", B, g); save(a.out, "trecho", R, g)
-        np.savez_compressed(f"{a.out}/trechos.npz", **t)
+        if a.reg.corregos:
+            Bc, Rc, c = corregos(dem, d8, 10 ** np.nan_to_num(rd("log_acc"), nan=-9), rio, limite, a.reg.corregos, g, cn, n_rios); t = com_corregos(t, c)
+            save(a.out, "barreira_corrego", Bc, g); save(a.out, "corrego", Rc, g)
+        np.savez_compressed(f"{a.out}/trechos.npz", **t, **({"calha": np.array(a.reg.calha)} if a.reg.calha else {}))
     meta = dict(generated_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **med.info(),
-                trechos=len(t["prox"]) - 1, max_km=physics30.MAX_KM, hmax_m=physics30.HMAX, passo_m=physics30.PASSO_M, suave=physics30.SUAVE,
-                predio=None if a.com_predios else PREDIO, rios_km2=hydro30.STREAM_KM2, comprimento_km=round(float(t["km"].sum())),
+                trechos=n_rios - 1, corregos_km2=a.reg.corregos, trechos_de_corrego=len(t["prox"]) - n_rios, max_km=physics30.MAX_KM, hmax_m=physics30.HMAX, passo_m=physics30.PASSO_M, suave=physics30.SUAVE,
+                predio=None if a.com_predios else PREDIO, rios_km2=hydro30.STREAM_KM2, comprimento_km=round(rios_km),
                 alcance_frac=round(float((R > 0).mean()), 3), maior_area_km2=round(float(t["area_km2"].max())))
     io.write_meta(f"{a.out}/meta.json", meta)
     print(json.dumps(meta, ensure_ascii=False, indent=1))

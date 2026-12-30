@@ -23,9 +23,9 @@ def roda(pasta, lad, quadro, cm, regras):
 
 
 @pytest.mark.skipif(NODE is None and not os.environ.get("CI"), reason="sem Node nesta máquina")
-@pytest.mark.parametrize("seed,quadro,faltam", [(0, [300, 411], ()), (1, [-100, 0], ((0, 1),)), (2, [700, 790], ((3, 3),))])
-def test_mesmo_mapa_que_o_python(tmp_path, seed, quadro, faltam):
-    g = cena(seed=seed); lad = corta(g, faltam=faltam); n = g["trecho"].max() + 1; rng = np.random.default_rng(seed)
+@pytest.mark.parametrize("seed,quadro,faltam,corregos", [(0, [300, 411], (), False), (1, [-100, 0], ((0, 1),), False), (2, [700, 790], ((3, 3),), False), (0, [300, 411], (), True), (3, [-60, 640], ((1, 3),), True)])
+def test_mesmo_mapa_que_o_python(tmp_path, seed, quadro, faltam, corregos):
+    g = cena(seed=seed, corregos=corregos); lad = corta(g, faltam=faltam); n = max(g[k].max() for k in ("trecho", "corrego") if k in g) + 1; rng = np.random.default_rng(seed)
     cm = np.stack([np.zeros(n, int), rng.integers(0, 500, n), rng.integers(300, 1300, n), rng.integers(0, 60, n)]).astype(np.uint16)
     js, info = roda(tmp_path, lad, quadro, cm, REGRAS); passo = A.passo_m(G.res, G.north, quadro[0])
     q = A.monta({k: A.abre(lad[k]) for k in A.ladrilhos_do_quadro(*quadro) if k in lad}, *quadro); py = np.stack([A.preve(q, x, REGRAS["limiar"], passo) for x in cm])

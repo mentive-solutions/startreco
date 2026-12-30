@@ -48,6 +48,8 @@ def local(prox, area_km2, valor_montante):
 
 def inclinacao(t, km_min=20.0):
     """Inclinação (m/m) de cada trecho, medida em pelo menos km_min rio abaixo: em 5 km de planície o relevo é ruído."""
+    if "incl" in t:  # já medida: tabela com córregos (physics_30m.py)
+        return t["incl"]
     prox, km, cota = t["prox"], np.asarray(t["km"], np.float64), np.asarray(t["cota"], np.float64)
     fim = np.arange(len(prox)); dist = np.zeros(len(prox))
     for _ in range(12):

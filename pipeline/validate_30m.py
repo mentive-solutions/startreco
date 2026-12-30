@@ -8,7 +8,9 @@ Etapas, nesta ordem:
     python pipeline/validate_30m.py relevos    ANADEM contra FABDEM, com o mesmo fluxo e o mesmo nível da água
     python pipeline/validate_30m.py faixas     quanto alaga em cada faixa do mapa (vermelho, laranja e amarelo), fora do teste
     python pipeline/validate_30m.py eventos    área prevista em outras cheias, em período sem cheia e em 200 mm em 2, 5 e 10 dias
+    python pipeline/validate_30m.py risco      quanto o mapa cobre das áreas de risco de inundação do Serviço Geológico do Brasil
 
+Com --regiao valem susc e risco. As outras medem contra a cheia de maio/2024, que só há no Guaíba.
 Rótulo: Sentinel-2 (ufrgs_s2). Só contam os pixels observados e fora da água permanente. IoU pela área em km².
 Comparados: U-Net + física, U-Net sozinha, só física, HAND <= 5 m e a mancha do HEC-RAS da UFRGS.
 """
@@ -20,8 +22,10 @@ import rasterio
 from data_static_30m import Medidor, save
 from labels_cheias import CHEIA, SECO, TESTE, VALIDACAO, TREINO, camada, pinta
 from physics_30m import chao
-from startreco import hydro30, io, physics30, sources30
-from startreco.grid import GRID_GUAIBA, Grid
+from dataset import CHANNELS
+from dataset_30m import normaliza
+from startreco import hydro30, io, physics30, regioes, sources30
+from startreco.grid import BLOCO, GRID_GUAIBA, Grid
 
 log = logging.getLogger("validate_30m")
 G = GRID_GUAIBA
@@ -47,15 +51,27 @@ def vazao_do_evento(a, evento=EVENTO, ate=ATE):
 
 
 # ---------- U-Net na bacia ----------
+def entrada(a):
+    """As camadas da U-Net normalizadas: as do treino, na região dele; nas outras, com a média e o desvio do treino."""
+    mn = json.load(open(f"{a.model}/norm.json"))
+    if a.reg is regioes.GUAIBA:
+        assert json.load(open(f"{a.data}/norm.json")) == mn, "o dataset mudou depois do treino"
+        return np.load(f"{a.data}/x.npy", mmap_mode="r")
+    assert [(n["name"], n["transform"]) for n in mn["channels"]] == list(CHANNELS)
+    return np.stack([normaliza(io.load(f"{a.static}/{n['name']}.tif"), n) for n in mn["channels"]])
+
+
 def susc(a):
-    """Suscetibilidade em 1 byte (0 a 250; 255 = fora da bacia)."""
+    """Suscetibilidade em 1 byte (0 a 250; 255 = fora da bacia). Onde a U-Net não vale (regioes.py), a bacia toda fica com 250: quem
+    decide é só a física. --unet a calcula mesmo assim, para comparar."""
+    if not a.reg.unet and not a.unet:
+        os.makedirs(a.susc, exist_ok=True); save(a.susc, "susc", np.where(io.load(f"{a.static}/bacia.tif") > 0, ESCALA, 255).astype(np.uint8), a.reg.grid)
+        meta = dict(modelo="nenhum: só a física", escala=ESCALA, fora=255); io.write_meta(f"{a.susc}/meta.json", meta); return meta
     import onnxruntime as ort
     import torch
     from model import UNet
     m = json.load(open(f"{a.model}/metrics.json"))
-    norm = json.load(open(f"{a.data}/norm.json")); mn = json.load(open(f"{a.model}/norm.json"))
-    assert norm == mn, "o dataset mudou depois do treino"
-    x = np.load(f"{a.data}/x.npy", mmap_mode="r"); H, W = x.shape[1:]
+    x = entrada(a); H, W = x.shape[1:]; colunas = a.reg.grid.width // BLOCO
     net = UNet(x.shape[0], m["base"], m["levels"]).eval()
     net.load_state_dict(torch.load(f"{a.model}/model.pt", map_location="cpu"))
     dev = "cuda" if torch.cuda.is_available() else "cpu"; net.to(dev)
@@ -70,13 +86,13 @@ def susc(a):
                 r0, c0, r1, c1 = max(r - P, 0), max(c - P, 0), min(r + T + P, H), min(c + T + P, W)
                 win = np.asarray(x[:, r0:r1, c0:c1], np.float32)[None]
                 p = torch.sigmoid(net(torch.from_numpy(win).to(dev))).cpu().numpy()[0, 0]
-                if (r // T * 39 + c // T) % 60 == 0:  # confere o ONNX em blocos espalhados
+                if (r // T * colunas + c // T) % (60 if colunas == 39 else 7) == 0:  # confere o ONNX em blocos espalhados
                     q = 1 / (1 + np.exp(-sess.run(None, {"x": win})[0][0, 0]))
                     erro = max(erro, float(np.abs(p - q).max())); conferidos += 1
                 out[r:r + T, c:c + T] = np.rint(p[r - r0:r - r0 + T, c - c0:c - c0 + T] * ESCALA)
     out[~bacia] = 255
     assert conferidos and erro < 1e-2, f"o ONNX difere do PyTorch na bacia: {erro}"
-    os.makedirs(a.susc, exist_ok=True); save(a.susc, "susc", out, G)
+    os.makedirs(a.susc, exist_ok=True); save(a.susc, "susc", out, a.reg.grid)
     meta = dict(modelo=m["model_version"], escala=ESCALA, fora=255, onnx_erro_max=erro, onnx_blocos_conferidos=conferidos,
                 generated_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     io.write_meta(f"{a.susc}/meta.json", meta)
@@ -312,21 +328,42 @@ def eventos(a):
     return res
 
 
-ETAPAS = dict(susc=susc, calibrar=calibrar, testar=testar, relevos=relevos, faixas=faixas, eventos=eventos)
+def risco(a):
+    """Quanto cada faixa do mapa cobre das áreas de risco de inundação mapeadas em campo pelo Serviço Geológico do Brasil, na cheia de
+    estudo da região. A vazão é a medida no primeiro posto, em vezes a cheia comum, levada para a bacia toda: mede o mapa, não a chuva."""
+    import geopandas as gpd, requests
+    from rasterio.features import rasterize
+    from vazao_30m import maximos
+    cal = json.load(open(f"{regioes.GUAIBA.pasta('valid30')}/calibracao.json", encoding="utf-8")); t = _tabela_trechos(a); g = a.reg.grid; p = np.load(f"{a.vazao}/postos.npz"); v, d = p[next(iter(a.reg.postos))], p["d"]
+    ini, fim = (np.datetime64(x) for x in a.reg.eventos[a.reg.evento]); vezes = float(np.nanmax(v[(d >= ini) & (d <= fim)]) / np.nanmedian(maximos(v, d)))
+    qc = np.load(f"{a.vazao}/comum.npz")["q_comum"]; h = physics30.niveis(t, qc * vezes, qc, cal["fator"]); res = dict(evento=a.reg.evento, vezes_a_cheia_comum=round(vezes, 2), cidades={})
+    for cidade, (url, dentro) in a.reg.risco.items():
+        arq = f"{a.reg.pasta('fontes')}/risco_{dentro.split('/')[-1][:-4]}.zip"
+        if not os.path.exists(arq):
+            r = requests.get(url, timeout=120); r.raise_for_status(); os.makedirs(os.path.dirname(arq), exist_ok=True); open(arq, "wb").write(r.content)
+        s = gpd.read_file(f"/vsizip/{arq}/{dentro}").to_crs("EPSG:4326"); s = s[s.TIPOLOGIA.str.startswith("Inund")]; w, so, e, n = s.total_bounds
+        r0, r1, c0, c1 = g.window(w - 0.02, so - 0.02, e + 0.02, n + 0.02); rd = lambda x: rasterio.open(x).read(1, window=((r0, r1), (c0, c1))); m = g.res * 111320
+        B, R, P, agua = rd(f"{a.fisica}/barreira.tif"), rd(f"{a.fisica}/trecho.tif"), rd(f"{a.susc}/susc.tif"), rd(f"{a.labels}/agua_{a.reg.nome}.tif") == 1; z = chao(rd(f"{a.static}/dem.tif"), rd(f"{a.static}/predios.tif"))
+        camadas = [(B, R)] + ([(rd(f"{a.fisica}/barreira_corrego.tif"), rd(f"{a.fisica}/corrego.tif"))] if a.reg.corregos else [])
+        f = physics30.mapa(h, camadas, (P >= round(cal["limiar"] * ESCALA)) & (P != 255), agua, z, (m, m * np.cos(np.deg2rad((so + n) / 2))))
+        tr = Grid(west=g.west + c0 * g.res, north=g.north - r0 * g.res, res=g.res, width=c1 - c0, height=r1 - r0).transform
+        cobre = lambda x: {k: round(float((f[x] >= v).mean()), 2) for k, v in (("vermelho", physics30.VERMELHO), ("com_laranja", physics30.LARANJA), ("com_amarelo", physics30.AMARELO))}
+        pinta1 = lambda geo: rasterize(geo, out_shape=f.shape, transform=tr, dtype="uint8") > 0; todos = pinta1(s.geometry)
+        res["cidades"][cidade] = dict(setores=len(s), km2=round(float(s.to_crs(s.estimate_utm_crs()).area.sum() / 1e6), 2), moradias=int(s.NUM_MORAD.astype(float).sum()), **cobre(todos), por_setor={l: cobre(x) for l, q in zip(s.LOCAL, s.geometry) if (x := pinta1([q])).any()})
+    os.makedirs(a.out, exist_ok=True); io.write_meta(f"{a.out}/risco.json", res)
+    return res
+
+
+ETAPAS = dict(risco=risco, susc=susc, calibrar=calibrar, testar=testar, relevos=relevos, faixas=faixas, eventos=eventos)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("etapa", choices=list(ETAPAS))
-    ap.add_argument("--static", default="out/static30")
-    ap.add_argument("--labels", default="out/labels30")
-    ap.add_argument("--data", default="out/dataset30")
-    ap.add_argument("--fisica", default="out/fisica30")
-    ap.add_argument("--vazao", default="out/vazao30")
-    ap.add_argument("--model", default="out/model30")
-    ap.add_argument("--susc", default="out/susc30")
-    ap.add_argument("--out", default="out/valid30")
-    a = ap.parse_args()
+    ap.add_argument("--data", default="out/dataset30"); ap.add_argument("--model", default="out/model30")
+    ap.add_argument("--unet", action="store_true", help="em susc, usa a U-Net mesmo onde a região diz que ela não vale")
+    a = regioes.argumentos(ap, static="static30", labels="labels30", fisica="fisica30", vazao="vazao30", susc="susc30", out="valid30")
+    assert a.etapa in ("susc", "risco") or a.reg is regioes.GUAIBA, "fora do Guaíba só há as etapas susc e risco: as outras medem contra a cheia de maio/2024"
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     with Medidor() as m:
         r = ETAPAS[a.etapa](a)

@@ -26,6 +26,8 @@ SOIL250 = "/vsicurl/https://files.isric.org/soilgrids/latest/data/{v}/{v}_{d}_me
 GSW = "/vsicurl/https://storage.googleapis.com/global-surface-water/downloads2021/occurrence/occurrence_{lo}_{la}v1_4_2021.tif"
 S2_STAC = "https://earth-search.aws.element84.com/v1/search"
 GFM_STAC = "https://stac.eodc.eu/api/v1/search"
+BHO6 = "/vsicurl/https://metadados.snirh.gov.br/files/32e309da-a8c1-443f-90ac-0cd79ce6a33d/"  # bacias da ANA, Brasil inteiro
+RIOS_ANA = "https://www.snirh.gov.br/arcgis/rest/services/SPR/BHO2017_5K_TRECHODRENAGEM/FeatureServer/0/query"
 PREDIOS = "https://storage.googleapis.com/open-buildings-temporal-data/"
 PREDIOS_LISTA = "https://storage.googleapis.com/storage/v1/b/open-buildings-temporal-data/o"
 
@@ -101,6 +103,48 @@ def fabdem(grid, pasta):
         urls = list(ex.map(lambda q: quadro(*q), [(la, lo) for la in range(int(np.floor(s)), int(np.ceil(n)))
                                                   for lo in range(int(np.floor(w)), int(np.ceil(e)))]))
     return _warp_tiles(urls, grid, 12)
+
+
+# ---------- rios e bacias da ANA ----------
+def _bho(arquivo, sql):
+    """Consulta a um arquivo nacional da BHO 6, pela rede: só as páginas usadas são lidas."""
+    import pyogrio
+    pyogrio.set_gdal_config_options(dict(CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".gpkg", GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", CPL_VSIL_CURL_CHUNK_SIZE="16384",
+                                         CPL_VSIL_CURL_CACHE_SIZE="200000000", GDAL_HTTP_MAX_RETRY="6", GDAL_HTTP_RETRY_DELAY="2", GDAL_HTTP_TIMEOUT="60"))
+    return pyogrio.read_dataframe(BHO6 + arquivo + ".gpkg", sql=sql, sql_dialect="SQLITE")
+
+
+def bacia_ana(codigo, lon, lat):
+    """Limite de uma bacia pelo código de Otto Pfafstetter, da BHO 6 da ANA: o nível é o número de algarismos (1 a 7). lon e lat:
+    um ponto perto dela, porque só o índice espacial evita ler o arquivo nacional inteiro."""
+    n = f"geoft_bho_ach_otto_nivel_{len(codigo):02d}"; d = 0.02
+    i = _bho(n, f"SELECT id FROM rtree_{n}_geom WHERE maxx >= {lon - d} AND minx <= {lon + d} AND maxy >= {lat - d} AND miny <= {lat + d}")["id"]
+    g = _bho(n, f"SELECT * FROM {n} WHERE fid IN ({','.join(map(str, i))})"); g = g[g.wts_cd_pfafstetterbasin == codigo]; assert len(g) == 1, f"bacia {codigo} não encontrada perto do ponto"
+    return g.to_crs("EPSG:4326")
+
+
+def rios_ana(caixa, lote=250):
+    """Rios com 5 km² ou mais de bacia que tocam a caixa (W S E N), com a área a montante de cada trecho: BHO 2017 5K, do serviço de
+    mapas da ANA. A BHO 6 tem os mesmos rios com mais detalhe, mas só num arquivo nacional de 4 GB em ordem embaralhada."""
+    import geopandas as gpd, requests, time
+    from shapely.geometry import MultiLineString
+
+    def pede(**k):
+        erro = None
+        for t in range(5):
+            try:
+                r = requests.post(RIOS_ANA, data=dict(k, f="json"), timeout=60); j = r.json(); erro = j.get("error")
+                if not erro:
+                    return j
+            except (requests.RequestException, ValueError) as e:
+                erro = e
+            time.sleep(2 * t + 1)
+        raise RuntimeError(f"serviço de rios da ANA: {erro}")
+    ids = sorted(pede(where="1=1", geometry=",".join(map(str, caixa)), geometryType="esriGeometryEnvelope", inSR=4326, spatialRel="esriSpatialRelIntersects", returnIdsOnly="true")["objectIds"])
+    with ThreadPoolExecutor(4) as ex:
+        fs = [f for x in ex.map(lambda i: pede(objectIds=",".join(map(str, ids[i:i + lote])), outFields="COTRECHO,COBACIA,NORIOCOMP,NUAREAMONT", outSR=4326)["features"], range(0, len(ids), lote)) for f in x]
+    assert len(fs) == len(ids) > 0, "a leitura dos rios da ANA veio incompleta"
+    return gpd.GeoDataFrame([{k.lower(): v for k, v in f["attributes"].items()} for f in fs], geometry=[MultiLineString(f["geometry"]["paths"]) for f in fs], crs="EPSG:4326")
 
 
 def celula_s2(lat, lon):
