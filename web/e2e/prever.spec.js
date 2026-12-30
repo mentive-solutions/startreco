@@ -34,9 +34,10 @@ const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/S
 /** O cidades30.json: Campo Bom com 14,6 km² no 6º dia e Porto Alegre com 0,4 km² no 7º. */
 const resumo = (extra) => ({ gerado_em: new Date().toISOString(), versao: niveis.versao, dias: niveis.dias.map((_, d) => soma(hoje(), d)), calculados: 248, cidades: { [CB]: { dia: 5, km2: [14.605, 1.7, 1.9] }, [POA]: { dia: 6, km2: [0.42, 0.1, 0.2] } }, ...extra });
 
-/** dias: 'hoje' troca as datas da cheia de 2024 pelas dos próximos 10 dias. ibge: false = fora do ar. falha(p): true = o arquivo dá erro. cidades30: o resumo por cidade; sem ele, 404. */
-async function abre(page, hash = '', { dias = 'hoje', ibge = true, falha = () => false, espera = 0, cidades30 = null } = {}) {
-  const erros = [], feita = new Date().toISOString(); // a mesma previsão para todos os workers da página
+/** dias: 'hoje' troca as datas da cheia de 2024 pelas dos próximos 10 dias. ibge: false = fora do ar. falha(p): true = o arquivo dá erro. cidades30: o resumo por cidade; sem ele, 404. feita: a hora da previsão,
+ *  a mesma para todos os workers da página. */
+async function abre(page, hash = '', { dias = 'hoje', ibge = true, falha = () => false, espera = 0, cidades30 = null, feita = new Date().toISOString() } = {}) {
+  const erros = [];
   page.on('pageerror', (e) => erros.push(String(e)));
   await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ body: PNG, contentType: 'image/png' }));
   await page.route('https://servicodados.ibge.gov.br/api/**', (r) => {
@@ -79,15 +80,15 @@ async function tocaNoMapa(page, caixa, folga, ponto, gesto = 'click') {
 
 test('contas do caminho, da geometria e dos textos', () => {
   const c = areas.municipios, r = (h) => arruma(leRota(h), c);
-  for (const [h, n] of [['', 'brasil'], ['#/RS', 'estado'], [`#/RS/${POA}`, 'area'], [`#/RS/${POA}/previsao`, 'previsao'], [`#/RS/${CB}`, 'area'], [`#/RS/${CB}/previsao`, 'previsao']]) {
+  for (const [h, n] of [['', 'brasil'], ['#/RS', 'estado'], [`#/RS/${POA}`, 'cidade'], [`#/RS/${CB}`, 'cidade']]) {
     expect(nivel(r(h))).toBe(n);
     expect(escreveRota(r(h))).toBe(h || '#/');
   }
-  expect(r(`#/RS/${POA}/b9/previsao`)).toEqual({ uf: 'RS', cidade: POA, previsao: true }); // link de quando a cidade tinha blocos: abre a cidade
+  for (const velho of ['/previsao', '/b9', '/b9/previsao']) expect(r(`#/RS/${POA}${velho}`)).toEqual({ uf: 'RS', cidade: POA }); // links de antes abrem a cidade
   expect(r(`#/SP/${POA}`)).toMatchObject({ uf: 'SP', cidade: null }); // cidade de outro estado
   expect(r(`#/RS/${CANOAS}`)).toMatchObject({ uf: 'RS', cidade: null, emBreve: CANOAS });
   expect(nivel(r('#/XX/<b>'))).toBe('brasil');
-  expect([`#/RS/${POA}/previsao`, `#/RS/${POA}`, '#/RS'].map((h) => escreveRota(acima(r(h))))).toEqual(['#/RS', '#/RS', '#/']);
+  expect([`#/RS/${POA}`, '#/RS'].map((h) => escreveRota(acima(r(h))))).toEqual(['#/RS', '#/']);
 
   const u = { type: 'Polygon', coordinates: [[[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]], [[1, 1], [2, 1], [2, 2], [1, 2], [1, 1]]] }; // quadrado com um furo
   expect(emVolta(u).coordinates).toHaveLength(2);
@@ -120,7 +121,7 @@ test('contas do caminho, da geometria e dos textos', () => {
 });
 
 test('cidade pequena, só tocando no mapa: do Brasil ao resultado e de volta', async ({ page }) => {
-  const erros = await abre(page, '', { espera: 600 });
+  const erros = await abre(page, '', { espera: 1500 });
   await noNivel(page, 'brasil');
   await expect(page.locator('#voltar')).toBeHidden();
   await tocaNoMapa(page, [-74, -34, -34, 5.5], 12, [-53, -30]);
@@ -129,17 +130,17 @@ test('cidade pequena, só tocando no mapa: do Brasil ao resultado e de volta', a
   await tocaNoMapa(page, [-51.2603, -29.7367, -50.9758, -29.4522], 16, [-51.05, -29.55]); // Canoas, ainda sem previsão
   await expect(page.locator('#passo')).toHaveText('Canoas ainda não tem previsão. Em breve.');
   await tocaNoMapa(page, [-51.2603, -29.7367, -50.9758, -29.4522], 16, [-51.05, -29.67]);
-  await noNivel(page, 'area');
-  await expect(page).toHaveURL(new RegExp(`#/RS/${CB}$`));
+  await noNivel(page, 'prevendo'); // o toque na cidade já monta o mapa, sem outro botão
+  await expect(page.locator('#carregando')).toHaveText('Montando o mapa…');
+  await expect(page.locator('#passo')).toHaveText('Montando o mapa dos próximos 10 dias…');
   await expect(page.locator('h1')).toHaveText('Campo Bom');
   await expect(mapaLivre(page)).toHaveCount(0);
   await expect(page.locator('.maplibregl-ctrl-zoom-in')).toHaveCount(0);
 
-  await page.locator('#prever').click();
-  await expect(page.locator('#prever')).toBeDisabled();
-  await expect(page.locator('#prever')).toContainText('Calculando');
   await noNivel(page, 'resultado');
-  await expect(page.locator('#prever')).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`#/RS/${CB}$`));
+  await expect(page.locator('#acao')).toBeHidden();
+  await expect(page.locator('#carregando')).toBeHidden();
   await expect(page.locator('#voltar')).toBeVisible();
   await expect(mapaLivre(page)).toHaveCount(1);
   await expect(page.locator('.maplibregl-ctrl-zoom-in')).toBeVisible();
@@ -171,11 +172,8 @@ test('cidade grande, pelas listas: os pedaços viram um mapa só', async ({ page
   await expect(page.locator('#sel-cidade optgroup')).toHaveCount(2);
   await expect(page.locator(`#sel-cidade option[value="${CANOAS}"]`)).toBeDisabled();
   await page.locator('#sel-cidade').selectOption(POA);
-  await noNivel(page, 'area'); // sem escolher nenhum pedaço
-  await expect(page.locator('#passo')).toContainText('Só 47% do município');
-  await page.locator('#prever').click();
-  await noNivel(page, 'resultado');
-  await expect(page).toHaveURL(new RegExp(`#/RS/${POA}/previsao$`));
+  await noNivel(page, 'resultado'); // sem escolher nenhum pedaço
+  await expect(page).toHaveURL(new RegExp(`#/RS/${POA}$`));
   await expect(page.locator('h1')).toHaveText('Porto Alegre');
 
   // os km² são os da cidade inteira, iguais aos do Python, e a parte fora da bacia aparece na legenda sem entrar na conta
@@ -183,7 +181,7 @@ test('cidade grande, pelas listas: os pedaços viram um mapa só', async ({ page
   if (await page.locator('#frase button').count()) await page.locator('#frase button').click();
   await expect(page.locator('.dia').nth(d)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#faixas tr td')).toHaveText([3, 2, 1].flatMap((f) => [km2(t[d][f]), pct(t[d][f], total)]));
-  await expect(page.locator('#sem-previsao')).toBeVisible();
+  await expect(page.locator('#sem-previsao')).toHaveText('Sem previsão: 53% do município fica fora da bacia do Guaíba');
   await expect(page.locator('#contexto')).toContainText('da parte de Porto Alegre que tem previsão');
   const ficha = page.locator('.ficha .maplibregl-popup-content'), caixa = [-51.25, -29.72, -51.02, -29.5];
   await tocaNoMapa(page, caixa, 24, [-51.21, -29.6]);
@@ -196,29 +194,30 @@ test('cidade grande, pelas listas: os pedaços viram um mapa só', async ({ page
   await page.goBack();
   await noNivel(page, 'resultado');
   await page.goBack();
-  await noNivel(page, 'area');
+  await noNivel(page, 'estado');
   await page.goto(`./#/RS/${POA}/b2/previsao`); // link antigo, com bloco
   await page.reload();
   await noNivel(page, 'resultado');
   await expect(page.locator('h1')).toHaveText('Porto Alegre');
+  await expect(page).toHaveURL(new RegExp(`#/RS/${POA}$`)); // quem copiar o endereço leva o de hoje
   expect(erros).toEqual([]);
 });
 
-// Os quatro níveis: [endereço, data-nivel, título].
-const BR = ['#/', 'brasil', 'Onde você quer ver?'], RS = ['#/RS', 'estado', 'Rio Grande do Sul'], AREA_CB = [`#/RS/${CB}`, 'area', 'Campo Bom'], RES = [`#/RS/${CB}/previsao`, 'resultado', 'Campo Bom'];
+// Os três níveis: [endereço, data-nivel, título].
+const BR = ['#/', 'brasil', 'Onde você quer ver?'], RS = ['#/RS', 'estado', 'Rio Grande do Sul'], RES = [`#/RS/${CB}`, 'resultado', 'Campo Bom'];
 async function confere(page, [h, n, titulo]) {
   await noNivel(page, n);
   await expect(page).toHaveURL(new RegExp(`/${h}$`));
   await expect(page.locator('h1')).toHaveText(titulo);
   await expect(page.locator('#voltar')).toBeVisible({ visible: n !== 'brasil' });
-  await expect(page.locator('#prever')).toBeVisible({ visible: n === 'area' });
+  await expect(page.locator('#acao')).toBeHidden();
   await expect(page.locator('#resultado')).toBeVisible({ visible: n === 'resultado' });
   await expect(mapaLivre(page)).toHaveCount(n === 'resultado' ? 1 : 0); // só o resultado solta o mapa
 }
 
 test('link direto e F5 abrem cada nível', async ({ page }) => {
   const erros = await abre(page);
-  for (const onde of [BR, RS, AREA_CB, RES]) {
+  for (const onde of [BR, RS, RES]) {
     await page.goto(`./${onde[0]}`); await confere(page, onde);
     await page.reload(); await confere(page, onde);
   }
@@ -232,10 +231,10 @@ test('Voltar, trilha e o voltar do navegador, para quem chegou por link', async 
   await page.locator('#voltar').click(); await em(BR);
   await page.goBack(); await em(RS);
   await page.goBack(); await em(RES);
-  await page.goto(`./${AREA_CB[0]}`); await em(AREA_CB);
-  const passo = (nome) => page.locator('#trilha button', { hasText: nome });
+  const passo = (nome) => page.locator('#trilha button', { hasText: nome }), largo = page.viewportSize().width > 760;
   await expect(page.locator('#trilha button')).toHaveText(['Brasil', 'Rio Grande do Sul']);
-  await passo('Rio Grande do Sul').click(); await em(RS);
+  await expect(page.locator('#trilha')).toBeVisible({ visible: largo }); // no celular, o resultado só tem o Voltar: o mapa precisa do espaço
+  await (largo ? passo('Rio Grande do Sul') : page.locator('#voltar')).click(); await em(RS);
   await passo('Brasil').click(); await em(BR);
   await page.goto('./#/ZZ/123/previsao'); await noNivel(page, 'brasil'); // endereço que não existe
   await page.goto(`./#/RS/${CANOAS}/previsao`); await noNivel(page, 'estado'); // cidade ainda sem previsão
@@ -248,14 +247,14 @@ test('o endereço antigo, prever.html, abre no mesmo lugar', async ({ page }) =>
   await noNivel(page, 'brasil');
   await page.goto(`./prever.html#/RS/${CB}/previsao`);
   await noNivel(page, 'resultado');
-  await expect(page).toHaveURL(new RegExp(`4173/#/RS/${CB}/previsao$`));
+  await expect(page).toHaveURL(new RegExp(`4173/#/RS/${CB}$`));
   await page.goBack(); // o endereço antigo não fica no histórico: o voltar não prende a pessoa
   await noNivel(page, 'brasil');
   expect(erros).toEqual([]);
 });
 
 test('o mapa pinta cada faixa no lugar e troca com o dia', async ({ page }) => {
-  const erros = await abre(page, `#/RS/${CB}/previsao`);
+  const erros = await abre(page, `#/RS/${CB}`);
   await noNivel(page, 'resultado');
   const caixa = [-51.1, -29.72, -51, -29.62], [r1, r2, c1, c2] = pixels(caixa), b = await page.locator('#mapa').boundingBox();
   for (const d of [0, 5]) {
@@ -293,9 +292,7 @@ test('o mapa pinta cada faixa no lugar e troca com o dia', async ({ page }) => {
 
 test('sair no meio do cálculo não mostra erro nem resultado', async ({ page }) => {
   const erros = await abre(page, `#/RS/${CB}`, { espera: 1200 });
-  await noNivel(page, 'area');
-  await page.locator('#prever').click();
-  await expect(page.locator('#prever')).toContainText('Calculando');
+  await noNivel(page, 'prevendo');
   await page.locator('#voltar').click();
   await noNivel(page, 'estado');
   await page.waitForTimeout(1500);
@@ -304,8 +301,8 @@ test('sair no meio do cálculo não mostra erro nem resultado', async ({ page })
   expect(erros).toEqual([]);
 });
 
-test('as cores dizem onde há alagamento previsto antes do Prever', async ({ page }) => {
-  const erros = await abre(page, '', { cidades30: resumo() });
+test('as cores dizem onde há alagamento previsto antes de abrir a cidade', async ({ page }) => {
+  const erros = await abre(page, '', { cidades30: resumo(), espera: 1500 });
   await expect(page.locator('#situacao')).toHaveText('Há alagamento previsto em 2 das 248 cidades com previsão, nos próximos 10 dias.');
   await expect(page.locator('#legenda-titulo')).toContainText('cidade mais atingida');
   await page.locator('#sel-estado').selectOption('RS');
@@ -316,9 +313,10 @@ test('as cores dizem onde há alagamento previsto antes do Prever', async ({ pag
   await tocaNoMapa(page, [-51.2603, -29.7367, -50.9758, -29.4522], 16, [-51.05, -29.67], 'move');
   await expect(page.locator('.dica')).toHaveText(`Campo Bom · 14,6 km² de alagamento previsto em ${soma(hoje(), 5).slice(5).split('-').reverse().join('/')}`);
   await page.locator('#sel-cidade').selectOption(POA);
-  await noNivel(page, 'area');
-  await expect(page.locator('#situacao')).toContainText('Na cidade toda, 0,4 km² de alagamento previsto em ');
+  await expect(page.locator('#situacao')).toContainText('Na cidade toda, 0,4 km² de alagamento previsto em '); // enquanto o mapa não vem
   await expect(page.locator('#legenda')).toBeHidden();
+  await noNivel(page, 'resultado');
+  await expect(page.locator('#cores')).toBeHidden();
   expect(erros).toEqual([]);
 });
 
@@ -336,8 +334,61 @@ test('sem alagamento, com previsão velha ou de outra versão, o mapa não assus
   }
 });
 
+test('cidade sem nada previsto abre sem baixar o relevo', async ({ page }) => {
+  const feita = new Date().toISOString(), limpa = resumo({ cidades: {}, limpas: [CB], gerado_em: feita }), relevo = [];
+  page.on('request', (r) => { if (/\/l\/|niveis30\.bin/.test(r.url())) relevo.push(r.url()); });
+  const erros = await abre(page, `#/RS/${CB}`, { cidades30: limpa, feita }), ficha = page.locator('.ficha .maplibregl-popup-content');
+  await noNivel(page, 'resultado');
+  await expect(page.locator('#frase')).toHaveText('Nenhum alagamento previsto na cidade nos próximos 10 dias.');
+  await expect(page.locator('.dia')).toHaveCount(10);
+  await expect(page.locator('#faixas td')).toHaveText(['0 km²', '0%', '0 km²', '0%', '0 km²', '0%']);
+  await expect(page.locator('#contexto')).toContainText('da área de Campo Bom. Previsão feita em');
+  await expect(page.locator('#sem-previsao')).toBeHidden();
+  await tocaNoMapa(page, [-51.1, -29.72, -51, -29.62], 24, [-51.05, -29.67]);
+  await expect(ficha).toContainText('Nada previsto neste ponto, neste dia.');
+  await tocaNoMapa(page, [-51.1, -29.72, -51, -29.62], 24, [-51.102, -29.67]);
+  await expect(ficha).toContainText('Fora de Campo Bom');
+  expect(relevo).toEqual([]);
+
+  // resumo de outra previsão ou de outra versão dos pacotes não vale: calcula
+  for (const outro of [{ gerado_em: new Date(Date.parse(feita) - 108e5).toISOString() }, { versao: 'outra' }]) {
+    relevo.length = 0;
+    await page.route('**/cidades30.json', (r) => r.fulfill({ json: { ...limpa, ...outro } }));
+    await page.reload();
+    await noNivel(page, 'resultado');
+    await expect(page.locator('#frase button')).toBeVisible(); // a cheia de 2024, que o resumo não viu
+    expect(relevo.length).toBeGreaterThan(1);
+  }
+  expect(erros).toEqual([]);
+});
+
+test('pelo teclado, passar pelas cidades não abre nenhuma até confirmar', async ({ page }) => {
+  await abre(page, '#/RS');
+  const lista = page.locator('#sel-cidade'), ver = page.locator('#acao');
+  await expect(lista.locator('optgroup')).toHaveCount(2);
+  await lista.focus();
+  await lista.press('ArrowDown');
+  await expect(ver).toHaveText('Ver o mapa de Campo Bom');
+  await lista.press('ArrowDown');
+  await expect(ver).toHaveText('Ver o mapa de Porto Alegre');
+  await noNivel(page, 'estado');
+  await ver.click();
+  await noNivel(page, 'resultado');
+  await expect(page.locator('h1')).toHaveText('Porto Alegre');
+  await page.locator('#voltar').click();
+  await noNivel(page, 'estado');
+  await expect(ver).toBeHidden();
+  await expect(lista.locator('optgroup')).toHaveCount(2);
+  await lista.focus();
+  await lista.press('ArrowDown');
+  await lista.press('Enter');
+  await noNivel(page, 'resultado');
+  await expect(page.locator('h1')).toHaveText('Campo Bom');
+  await expect(page.locator('h1')).toBeFocused(); // a lista sumiu: o foco não pode se perder
+});
+
 test('linha do tempo: tocar, pausar e setas do teclado', async ({ page }) => {
-  await abre(page, `#/RS/${CB}/previsao`, { dias: '2024' });
+  await abre(page, `#/RS/${CB}`, { dias: '2024' });
   await noNivel(page, 'resultado');
   const marcado = page.locator('.dia[aria-pressed=true]');
   await expect(marcado).toContainText('30/04');
@@ -361,7 +412,7 @@ test('linha do tempo: tocar, pausar e setas do teclado', async ({ page }) => {
 });
 
 test('mostra o texto da faixa no ponto tocado', async ({ page }) => {
-  await abre(page, `#/RS/${CB}/previsao`);
+  await abre(page, `#/RS/${CB}`);
   await noNivel(page, 'resultado');
   await page.locator('#frase button').click();
   const b = await page.locator('#mapa').boundingBox(), ficha = page.locator('.ficha .maplibregl-popup-content');
@@ -374,8 +425,6 @@ test('sem o IBGE, as listas e a previsão continuam', async ({ page }) => {
   await abre(page, '#/RS', { ibge: false });
   await expect(page.locator('#erro')).toContainText('IBGE não respondeu');
   await page.locator('#sel-cidade').selectOption(CB);
-  await noNivel(page, 'area');
-  await page.locator('#prever').click();
   await noNivel(page, 'resultado');
   await expect(page.locator('#contexto')).toContainText('da área mostrada no mapa');
 });
@@ -383,13 +432,18 @@ test('sem o IBGE, as listas e a previsão continuam', async ({ page }) => {
 test('quando um arquivo não chega, avisa e deixa tentar de novo', async ({ page }) => {
   let fora = true;
   await abre(page, `#/RS/${CB}`, { falha: (p) => fora && p.endsWith('niveis30.json') });
-  await page.locator('#prever').click();
   await expect(page.locator('#erro')).toContainText('niveis30.json');
   await expect(page).toHaveURL(new RegExp(`#/RS/${CB}$`));
+  await expect(page.locator('#carregando')).toBeHidden();
+  await expect(page.locator('#voltar')).toBeVisible();
+  const tentar = page.locator('#acao');
+  await expect(tentar).toHaveText('Tentar de novo');
+  expect((await tentar.boundingBox()).height).toBeGreaterThanOrEqual(44);
   fora = false;
-  await page.locator('#prever').click();
+  await tentar.click();
   await noNivel(page, 'resultado');
   await expect(page.locator('#erro')).toBeHidden();
+  await expect(tentar).toBeHidden();
 });
 
 test('sem os pacotes de área, tudo fica em breve, sem quebrar', async ({ page }) => {
@@ -416,10 +470,10 @@ test('estado sem previsão mostra em breve e o mapa nacional', async ({ page }) 
 
 test('alvos de toque grandes e nada saindo da tela', async ({ page }) => {
   const medir = async (sel, alto = 44) => { for (const x of await page.locator(sel).all()) { if (!(await x.isVisible())) continue; const b = await x.boundingBox(); expect(b.height, sel).toBeGreaterThanOrEqual(alto); expect(b.width, sel).toBeGreaterThanOrEqual(alto); } };
-  await abre(page, `#/RS/${POA}`);
-  await noNivel(page, 'area');
-  await medir('#voltar, .escolhas select, #prever');
-  await page.locator('#prever').click();
+  await abre(page, '#/RS');
+  await noNivel(page, 'estado');
+  await medir('#voltar, .escolhas select');
+  await page.locator('#sel-cidade').selectOption(POA);
   await noNivel(page, 'resultado');
   await medir('#voltar, #tocar, .dia');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
