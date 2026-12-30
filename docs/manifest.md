@@ -62,7 +62,8 @@ entregou descomprimido.
   metros da previsão e até quantos centímetros acima da água.
 - `ladrilhos`: os que existem, como `linha_coluna`. O que não está na lista é terra fora da bacia.
 - `municipios`: por código do IBGE, `nome`, `bacia` (parte da área dentro da bacia) e `quadros`, com o primeiro pixel `[linha, coluna]` de
-  cada um, de cima para baixo e da esquerda para a direita. O número do bloco é a posição na lista.
+  cada um, de cima para baixo e da esquerda para a direita. Quadro com menos de 1 km² do município fica fora da lista; o site e o
+  `cidades_30m.py` partem do primeiro e cobrem o contorno todo na mesma malha, de 512 em 512 pixels.
 
 ### `areas30/l/{linha}_{coluna}.bin` (`export_areas.py ladrilhos`)
 
@@ -93,6 +94,7 @@ os bytes baixos de todos os pixels primeiro e os altos depois.
 
 - `dias`: 10 datas no horário de Brasília, a primeira é hoje (o exemplo mostra duas).
 - `niveis30.bin`: uint16, `dias` × `trechos`, dia a dia: altura da água em cm acima do rio. Zero é sem alagamento.
+- `reguas`: só as que mandaram medida nos últimos 20 dias. A lista pode vir vazia; a previsão sai mesmo assim.
 
 ### `previsao30/cidades30.json` (`cidades_30m.py`)
 
@@ -100,14 +102,12 @@ O pior dos 10 dias em cada cidade, para as cores do mapa antes do Prever. Pode f
 
 ```json
 {"gerado_em": "2026-12-29T21:07:33Z", "versao": "32574e4b2b7a", "dias": ["2026-12-29", "2026-12-30"], "calculados": 248,
- "cidades": {"4303905": {"dia": 5, "km2": [14.58, 1.701, 1.881]}, "4314902": {"dia": 6, "km2": [131.031, 11.835, 17.26], "blocos": [37.183, 49.85, 8.258, 2.607, 28.321, 5.021]}}}
+ "cidades": {"4303905": {"dia": 5, "km2": [14.58, 1.701, 1.881]}, "4314902": {"dia": 6, "km2": [131.094, 11.852, 17.309]}}}
 ```
 
 - `gerado_em`, `versao` e `dias`: os mesmos do `niveis30.json`. Com outra `versao`, o site ignora o arquivo.
 - `calculados`: quantas cidades foram vistas. As que não estão em `cidades` não têm nada previsto.
 - `dia`: posição em `dias` do dia com mais vermelho na cidade toda (no empate, com mais laranja e depois amarelo).
-- `km2`: vermelho, laranja e amarelo nesse dia, só dentro do município.
-- `blocos`: vermelho de cada bloco no pior dia dele, na ordem dos `quadros` do `areas.json`. Só em cidade com mais de um.
-- `reguas`: só as que mandaram medida nos últimos 20 dias. A lista pode vir vazia; a previsão sai mesmo assim.
+- `km2`: vermelho, laranja e amarelo nesse dia, só dentro do município e da bacia.
 
 A água alaga o pixel quando o nível do trecho menos a barreira dá `lamina_cm` ou mais e a suscetibilidade passa do limiar.
