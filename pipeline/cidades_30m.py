@@ -1,9 +1,10 @@
-"""Resumo da previsão de 30 m por município, para colorir o mapa do site antes de alguém tocar em Prever.
+"""Resumo da previsão de 30 m por município, para colorir o mapa do site antes de alguém escolher a cidade.
 
     python pipeline/cidades_30m.py --areas out/areas30 --previsao out/previsao30
 
 Faz em todas as cidades a mesma conta que o navegador faz em uma (web/src/prever/calculo.js), soma só o que é do município e guarda o pior
-dos 10 dias. Sai o cidades30.json, ao lado do niveis30.json. Cidade sem nada previsto não entra na lista: "calculados" diz quantas foram vistas.
+dos 10 dias. Sai o cidades30.json, ao lado do niveis30.json. Cidade sem nada previsto não entra em "cidades": "calculados" diz quantas foram vistas.
+"limpas" são as sem nada previsto que ficam inteiras na bacia: o site abre o mapa delas sem baixar o relevo.
 """
 import argparse, functools, gzip, json, logging, math, multiprocessing, os, sys, time
 from concurrent.futures import ProcessPoolExecutor
@@ -53,25 +54,23 @@ def quadros_da_cidade(grade, primeiro, geometria):
 
 
 def quadro(areas, abre, r0, c0, niv, geometria):
-    """km² do município em cada dia e faixa (dias x 4) num quadro. Fora da bacia não há previsão: não conta."""
+    """Num quadro: km² do município em cada dia e faixa (dias x 4) e se há um pedaço dele fora da bacia. Lá não há previsão: não conta."""
     from rasterio.features import rasterize
     from rasterio.transform import from_origin
     g = areas["grade"]; t = np.zeros((len(niv), 4)); q = A.monta({k: v for k in A.ladrilhos_do_quadro(r0, c0) if (v := abre(*k)) is not None}, r0, c0)
     cheio = niv[:, np.unique(q["trecho"])].max(1) >= ALTO_CM  # nos outros dias a água não chega a nenhum pixel do quadro
-    if not cheio.any():
-        return t
     passo = A.passo_m(g["res"], g["norte"], r0); px = passo[0] * passo[1] / 1e6
     dentro = rasterize([geometria], out_shape=(A.AREA, A.AREA), transform=from_origin(g["oeste"] + c0 * g["res"], g["norte"] - r0 * g["res"], g["res"], g["res"]), dtype="uint8") > 0
-    dentro &= q["susc"][A.FOLGA:-A.FOLGA, A.FOLGA:-A.FOLGA] != A.FORA
+    fora = dentro & (q["susc"][A.FOLGA:-A.FOLGA, A.FOLGA:-A.FOLGA] == A.FORA); dentro &= ~fora
     for d in np.flatnonzero(cheio):
         t[d] = np.bincount(A.preve(q, niv[d], areas["regras"]["limiar"], passo)[dentro], minlength=4) * px
-    return t
+    return t, bool(fora.any())
 
 
 def cidade(areas, abre, primeiro, niv, geometria):
-    """O que vai para o arquivo, ou None se nada está previsto. km2: vermelho, laranja e amarelo no pior dia da cidade."""
-    t = sum(quadro(areas, abre, r, c, niv, geometria) for r, c in quadros_da_cidade(areas["grade"], primeiro, geometria)); d = pior_dia(t)
-    return None if d < 0 else dict(dia=d, km2=[round(float(v), 3) for v in t[d, :0:-1]])
+    """O pior dia da cidade, com os km² de vermelho, laranja e amarelo, ou None se nada está previsto; e se ela tem um pedaço fora da bacia."""
+    t, fora = zip(*(quadro(areas, abre, r, c, niv, geometria) for r, c in quadros_da_cidade(areas["grade"], primeiro, geometria))); t = sum(t); d = pior_dia(t)
+    return None if d < 0 else dict(dia=d, km2=[round(float(v), 3) for v in t[d, :0:-1]]), any(fora)
 
 
 def leitor(pasta, areas, guarda=48):
@@ -95,7 +94,7 @@ def _prepara(pasta, previsao):
 
 
 def _uma(x):
-    return x[0], cidade(_c["areas"], _c["abre"], x[1], _c["niv"], x[2])
+    return x[0], *cidade(_c["areas"], _c["abre"], x[1], _c["niv"], x[2])
 
 
 def resume(pasta, previsao, geo, processos=1):
@@ -107,7 +106,7 @@ def resume(pasta, previsao, geo, processos=1):
             r = list(ex.map(_uma, tarefas, chunksize=4))
     else:
         _prepara(pasta, previsao); r = [_uma(x) for x in tarefas]
-    return dict(gerado_em=m["gerado_em"], versao=m["versao"], dias=m["dias"], calculados=len(tarefas), cidades={k: v for k, v in r if v})
+    return dict(gerado_em=m["gerado_em"], versao=m["versao"], dias=m["dias"], calculados=len(tarefas), cidades={k: v for k, v, _ in r if v}, limpas=[k for k, v, fora in r if not v and not fora])
 
 
 def main():
@@ -117,7 +116,7 @@ def main():
     with open(arq, "w", encoding="utf-8") as f:
         json.dump(r, f, ensure_ascii=False, separators=(",", ":"))
     c = r["cidades"]; nomes = {k: v["nome"] for k, v in io_json(f"{a.areas}/areas.json")["municipios"].items()}
-    print(json.dumps(dict(calculados=r["calculados"], com_vermelho=sum(v["km2"][0] > 0 for v in c.values()), so_laranja_ou_amarelo=sum(v["km2"][0] == 0 for v in c.values()), kb=round(os.path.getsize(arq) / 1e3, 1), segundos=round(time.time() - t0),
+    print(json.dumps(dict(calculados=r["calculados"], com_vermelho=sum(v["km2"][0] > 0 for v in c.values()), so_laranja_ou_amarelo=sum(v["km2"][0] == 0 for v in c.values()), limpas=len(r["limpas"]), kb=round(os.path.getsize(arq) / 1e3, 1), segundos=round(time.time() - t0),
                           maiores=[[nomes[k], r["dias"][c[k]["dia"]], *c[k]["km2"]] for k in sorted(c, key=lambda k: -c[k]["km2"][0])[:10]]), ensure_ascii=False, indent=1))
 
 
