@@ -1,6 +1,6 @@
 # Guia de testes do StarTreco (a partir de 30/12/2026)
 
-Site: https://mentive-solutions.github.io/startreco/
+Site: https://startreco.mentive.com.br/
 
 O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com detalhe de 30 metros, nas 248 cidades da região do Guaíba (RS).
 É um protótipo: o objetivo destes testes é achar o que está errado, não confirmar que está certo.
@@ -16,11 +16,10 @@ O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com 
 
 1. **Estado:** toque no Rio Grande do Sul, no mapa, ou escolha na lista. Os outros estados estão em cinza, "em breve".
 2. **Cidade:** toque na cidade ou escolha na lista. Vermelho é alagamento previsto em algum dos 10 dias, mais escuro quanto maior a área; azul é
-   nada previsto; cinza é em breve.
-3. **Prever:** o aparelho calcula os 10 dias e pinta a cidade inteira. Até aqui o mapa fica travado.
-4. **Resultado:** o zoom e o arraste ficam livres. Troque o dia nos botões ou em Reproduzir, e toque num ponto do mapa para ler o que está previsto
-   ali.
-5. **Voltar:** do resultado ou da cidade, volta à lista de cidades; dali, ao Brasil. O voltar do navegador também funciona, e o endereço pode ser
+   nada previsto; cinza é em breve. O mapa fica travado até aqui.
+3. **Resultado:** aparece "Montando o mapa…" e, em seguida, a cidade inteira com os 10 dias. O zoom e o arraste ficam livres. Troque o dia nos botões
+   ou em Reproduzir, e toque num ponto do mapa para ler o que está previsto ali.
+4. **Voltar:** do resultado, volta à lista de cidades; dali, ao Brasil. O voltar do navegador também funciona, e o endereço pode ser
    copiado e enviado.
 
 | No mapa do resultado | O que quer dizer |
@@ -37,16 +36,18 @@ O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com 
 - O contorno azul é o da cidade, e nada é pintado fora dele.
 - As cores seguem os rios e as partes baixas. Morro pintado, ou várzea sem cor ao lado de várzea pintada, é erro: anote o ponto.
 - No mesmo rio, a cheia desce: a cidade de cima alaga antes da de baixo.
-- O tempo entre tocar em Prever e o mapa aparecer. Num computador, com internet de 9 Mbit/s, vai de 1 a 7 segundos.
-- Mensagens claras quando a internet falha: desligue o Wi-Fi, toque em Prever, ligue de novo e tente outra vez.
+- O tempo entre tocar na cidade e o mapa aparecer. Num computador, com internet de 9 Mbit/s, vai de 1 a 7 segundos nas cidades com alagamento previsto
+  e menos de 1 segundo na maioria das outras.
+- Mensagens claras quando a internet falha: na lista de cidades, desligue o Wi-Fi, toque numa cidade em vermelho, ligue de novo e toque em Tentar de
+  novo.
 
 ## Casos sugeridos
 
 | # | Onde | Por que | O que esperar |
 | --- | --- | --- | --- |
-| 1 | A cidade com o vermelho mais escuro no dia | É a mais atingida | Os mesmos km² na lista, no texto da cidade e no pior dia do resultado |
+| 1 | A cidade com o vermelho mais escuro no dia | É a mais atingida | Os mesmos km² na lista e no pior dia do resultado |
 | 2 | Porto Alegre | A maior cidade, com o Guaíba ao lado | Com o Guaíba alto, ilhas e margens baixas alagam primeiro; o alto da cidade fica sem cor |
-| 3 | Campo Bom ou Lajeado | Cidades pequenas à beira de rios que sobem rápido | Resultado em cerca de 1 segundo |
+| 3 | Campo Bom ou Lajeado | Cidades pequenas à beira de rios que sobem rápido | Resultado em 1 segundo ou menos |
 | 4 | São Gabriel ou Viamão | Parte da cidade fica fora da bacia | Cinza riscado nessa parte, e as porcentagens só da outra |
 | 5 | São Paulo (estado) | Ainda sem previsão detalhada | "Em breve", com o caminho para o mapa nacional |
 

@@ -4,7 +4,7 @@ Estes arquivos são da previsão nacional, lidos por `nacional.html` e `navegar.
 (`index.html`), estão no fim deste documento.
 
 O workflow `forecast` gera uma pasta com um `manifest.json` e uma imagem PNG por dia, publicada pelo
-workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/latest/`.
+workflow `pages` em `https://startreco.mentive.com.br/forecast/latest/`.
 
 ```json
 {
@@ -51,8 +51,8 @@ workflow `pages` em `https://mentive-solutions.github.io/startreco/forecast/late
 ## Versão de 30 m: pacotes de área e níveis do dia
 
 O workflow `pages` publica os pacotes em `areas30/` (Release `areas30-v1`) e os níveis do dia em `previsao30/` (Release `previsao30-latest`). A página
-inicial lê o `areas.json` e o `cidades30.json`; o resto só é baixado depois do toque em Prever, pelo `web/src/motor/worker.js`. Todos os inteiros são little-endian. Os `.bin` são gzip; o motor também aceita o arquivo que o servidor já
-entregou descomprimido.
+inicial lê o `areas.json` e o `cidades30.json`; o resto só é baixado quando a pessoa abre uma cidade, pelo `web/src/motor/worker.js`. Todos os inteiros
+são little-endian. Os `.bin` são gzip; o motor também aceita o arquivo que o servidor já entregou descomprimido.
 
 ### `areas30/areas.json` (`export_areas.py municipios`)
 
@@ -100,15 +100,18 @@ os bytes baixos de todos os pixels primeiro e os altos depois.
 
 ### `previsao30/cidades30.json` (`cidades_30m.py`)
 
-O pior dos 10 dias em cada cidade, para as cores do mapa antes do Prever. Pode faltar: o site fica nas cores neutras.
+O pior dos 10 dias em cada cidade, para as cores do mapa antes de abrir uma delas. Pode faltar: o site fica nas cores neutras.
 
 ```json
 {"gerado_em": "2026-12-29T21:07:33Z", "versao": "32574e4b2b7a", "dias": ["2026-12-29", "2026-12-30"], "calculados": 248,
- "cidades": {"4303905": {"dia": 5, "km2": [14.58, 1.701, 1.881]}, "4314902": {"dia": 6, "km2": [131.094, 11.852, 17.309]}}}
+ "cidades": {"4303905": {"dia": 5, "km2": [14.58, 1.701, 1.881]}, "4314902": {"dia": 6, "km2": [131.094, 11.852, 17.309]}},
+ "limpas": ["4300109"]}
 ```
 
 - `gerado_em`, `versao` e `dias`: os mesmos do `niveis30.json`. Com outra `versao`, o site ignora o arquivo.
 - `calculados`: quantas cidades foram vistas. As que não estão em `cidades` não têm nada previsto.
+- `limpas`: as que não têm nada previsto em nenhum dia, em nenhuma faixa, e ficam inteiras na bacia. O site mostra o mapa delas sem baixar o relevo, se
+  `gerado_em` for o mesmo do `niveis30.json`. Sem a lista, ele calcula todas.
 - `dia`: posição em `dias` do dia com mais vermelho na cidade toda (no empate, com mais laranja e depois amarelo).
 - `km2`: vermelho, laranja e amarelo nesse dia, só dentro do município e da bacia.
 
