@@ -43,12 +43,13 @@ async function abre(page, hash = '', { dias = 'hoje', ibge = true, falha = () =>
   return erros;
 }
 
-const noNivel = (page, n) => expect(page.locator('body')).toHaveAttribute('data-nivel', n);
+// O tempo do cálculo é cobrado no motor.spec, que roda sozinho. Aqui os mapas desenhados por software dividem o processador: o resultado pode demorar.
+const noNivel = (page, n) => expect(page.locator('body')).toHaveAttribute('data-nivel', n, { timeout: n === 'resultado' ? 20_000 : 5_000 });
+const mapaPronto = async (page) => { await expect(page.locator('#carregando')).toBeHidden(); await expect(page.locator('#mapa')).toHaveAttribute('data-desenho', 'pronto', { timeout: 20_000 }); };
 const mapaLivre = (page) => page.locator('.maplibregl-canvas-container.maplibregl-touch-drag-pan');
 /** Toca no mapa num ponto (graus), com o mapa enquadrado em caixa [oeste, sul, leste, norte], como faz o mapa.js. */
 async function tocaNoMapa(page, caixa, folga, [lon, lat]) {
-  await expect(page.locator('#carregando')).toBeHidden();
-  await page.waitForTimeout(900); // o enquadramento dura 0,7 s
+  await mapaPronto(page);
   const b = await page.locator('#mapa').boundingBox(), y = (g) => (Math.log(Math.tan(Math.PI / 4 + (g * Math.PI) / 360)) * 180) / Math.PI;
   const [w, s, e, n] = [caixa[0], y(caixa[1]), caixa[2], y(caixa[3])], f = Math.min(folga, b.height / 24), k = Math.min((b.width - 2 * f) / (e - w), (b.height - 2 * f) / (n - s));
   await page.mouse.click(b.x + b.width / 2 + (lon - (w + e) / 2) * k, b.y + b.height / 2 - (y(lat) - (s + n) / 2) * k);
@@ -189,7 +190,7 @@ test('mostra o texto da faixa no ponto tocado', async ({ page }) => {
   await noNivel(page, 'resultado');
   await page.locator('#frase button').click();
   const b = await page.locator('#mapa').boundingBox(), ficha = page.locator('.ficha .maplibregl-popup-content');
-  await page.waitForTimeout(500);
+  await mapaPronto(page);
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
   await expect(ficha).toContainText(/Nada previsto neste ponto|alagar|Alagamento previsto/);
 });

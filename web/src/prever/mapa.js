@@ -53,7 +53,11 @@ export function criaMapa(container, { aoEscolher, oQueHa }) {
   const pronto = new Promise((ok) => { mapa.once('style.load', ok); });
   let livre = false, alvo = { caixa: BRASIL, folga: 12 }, marcas = [], destaque = null, dia = null, periodo = 12, mexeu = false;
 
-  const poe = (fonte, dado) => mapa.getSource(fonte).setData(dado || VAZIO);
+  // data-desenho: 'pronto' quando tudo o que foi pedido já está na tela. Antes disso um toque pode não achar o estado ou a cidade.
+  const desenho = (como) => { mapa.getContainer().dataset.desenho = como; };
+  for (const ev of ['movestart', 'dataloading']) mapa.on(ev, () => desenho('andando'));
+  mapa.on('idle', () => desenho('pronto'));
+  const poe = (fonte, dado) => { desenho('andando'); mapa.getSource(fonte).setData(dado || VAZIO); };
   const gestos = (liga) => { GESTOS.forEach((g) => mapa[g][liga ? 'enable' : 'disable']()); if (liga) mapa.touchZoomRotate.disableRotation(); };
   gestos(false);
   const enquadra = (duration) => mapa.fitBounds(alvo.caixa, { padding: Math.min(alvo.folga, mapa.getContainer().clientHeight / 24), duration, maxZoom: 14 });
