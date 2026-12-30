@@ -93,6 +93,21 @@ os bytes baixos de todos os pixels primeiro e os altos depois.
 
 - `dias`: 10 datas no horário de Brasília, a primeira é hoje (o exemplo mostra duas).
 - `niveis30.bin`: uint16, `dias` × `trechos`, dia a dia: altura da água em cm acima do rio. Zero é sem alagamento.
+
+### `previsao30/cidades30.json` (`cidades_30m.py`)
+
+O pior dos 10 dias em cada cidade, para as cores do mapa antes do Prever. Pode faltar: o site fica nas cores neutras.
+
+```json
+{"gerado_em": "2026-12-29T21:07:33Z", "versao": "32574e4b2b7a", "dias": ["2026-12-29", "2026-12-30"], "calculados": 248,
+ "cidades": {"4303905": {"dia": 5, "km2": [14.58, 1.701, 1.881]}, "4314902": {"dia": 6, "km2": [131.031, 11.835, 17.26], "blocos": [37.183, 49.85, 8.258, 2.607, 28.321, 5.021]}}}
+```
+
+- `gerado_em`, `versao` e `dias`: os mesmos do `niveis30.json`. Com outra `versao`, o site ignora o arquivo.
+- `calculados`: quantas cidades foram vistas. As que não estão em `cidades` não têm nada previsto.
+- `dia`: posição em `dias` do dia com mais vermelho na cidade toda (no empate, com mais laranja e depois amarelo).
+- `km2`: vermelho, laranja e amarelo nesse dia, só dentro do município.
+- `blocos`: vermelho de cada bloco no pior dia dele, na ordem dos `quadros` do `areas.json`. Só em cidade com mais de um.
 - `reguas`: só as que mandaram medida nos últimos 20 dias. A lista pode vir vazia; a previsão sai mesmo assim.
 
 A água alaga o pixel quando o nível do trecho menos a barreira dá `lamina_cm` ou mais e a suscetibilidade passa do limiar.

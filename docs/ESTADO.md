@@ -401,14 +401,15 @@ mão. Sem ela, o `previsao30` só avisa e o site sai como antes. Passo a passo e
 ### Fase 5 - Novo fluxo do site (29/12/2026)
 
 `web/prever.html`: Brasil > estado > cidade > bloco > área travada > Prever > resultado de 10 dias. A página inicial continua a mesma: só
-troca na Fase 6. Falta a aprovação do Bryam, vendo a tela.
+troca na Fase 6.
 
 | Critério de pronto | Medida |
 | --- | --- |
-| O fluxo inteiro no computador e no celular | `web/e2e/prever.spec.js`: 10 testes em cada um, pelo mapa, pelas listas e pelo teclado |
+| O fluxo inteiro no computador e no celular | `web/e2e/prever.spec.js`: 12 testes em cada um, pelo mapa, pelas listas e pelo teclado |
 | Numa cidade pequena e em Porto Alegre | conferido com os dados de verdade em Campo Bom, Lajeado e nos blocos 1 a 4 de Porto Alegre |
 | Tempo do toque em Prever até o mapa | 0,8 a 0,9 s num celular simulado com o processador 4 vezes mais lento; 120 a 200 kB |
-| O Bryam aprovar a tela | pendente |
+| Cores das cidades iguais ao resultado | 28 quadros sorteados: os mesmos km² no resumo e na página, até a casa que a página mostra |
+| O Bryam aprovar a tela | aprovada em 29/12, com o pedido das cores pela previsão de 30 m |
 
 O que existe agora, em `web/src/prever/`:
 
@@ -423,7 +424,7 @@ O que existe agora, em `web/src/prever/`:
 Quando algo falha: sem o IBGE, as listas e a previsão continuam, sem o contorno da cidade; o motor tenta três vezes cada arquivo, e depois a
 página explica e deixa tentar de novo; previsão de outro dia ou sem as réguas da ANA aparece com aviso.
 
-**Alerta nacional nas cidades: não entrou.** O plano pedia colorir estados e cidades com a previsão nacional (0,9 km). Na comparação de 29/12, com
+**As cores vêm da previsão de 30 m, não da nacional.** O plano pedia colorir estados e cidades com a previsão nacional (0,9 km). Na comparação de 29/12, com
 as duas previsões do site para os mesmos 10 dias, ela marcou ameaça em 2,2% da área das 248 cidades, na média, e a de 30 m em nenhuma:
 
 | Cidade | Nacional | 30 m |
@@ -432,8 +433,14 @@ as duas previsões do site para os mesmos 10 dias, ela marcou ameaça em 2,2% da
 | Canoas | 21,0% | 0 |
 | Porto Alegre | 13,4% | 0 |
 
-A pessoa veria a cidade em alerta e, ao entrar, um mapa vazio. Por enquanto, azul é cidade com previsão e cinza é em breve. Proposta: colorir com
-a própria previsão de 30 m, com um resumo por cidade calculado no `previsao30`. Depende da aprovação do Bryam, porque muda o workflow.
+A pessoa veria a cidade em alerta e, ao entrar, um mapa vazio. Por decisão do Bryam (29/12), a cor sai da própria previsão de 30 m:
+
+- `pipeline/cidades_30m.py`, um passo novo do `previsao30`, faz a conta do navegador nos 1.101 quadros e grava `cidades30.json`: o pior dia de cada
+  cidade, os km² de cada faixa e o vermelho de cada bloco. Leva 5 s no PC num dia sem cheia e 24 s com a cheia de maio de 2024 (18 kB).
+- Três tons de vermelho, pelos km² de alagamento previsto no pior dos 10 dias: até 1, de 1 a 10 e mais de 10. Na cheia de maio seriam 83, 72 e 59
+  cidades. Os tons se distinguem entre si e do azul também na simulação de daltonismo. Azul é nada previsto; cinza, em breve.
+- O estado leva a cor da cidade mais atingida, e cada bloco tem a dele, no número. A lista de cidades diz o mesmo por escrito, com os km².
+- Se o resumo falhar, a previsão sai do mesmo jeito e o mapa fica sem as cores. Previsão com mais de um dia de atraso também não colore.
 
 **A previsão muda em poucas horas.** Em 29/12, às 18h07, a chuva prevista pelo Open-Meteo levava um rio de 6.600 km² de bacia a 6 m acima da
 cheia comum. Às 21h36, com a chuva atualizada, nenhum trecho passava de 50 cm. Não é defeito: rodar de novo no PC às 21h42 deu exatamente os
@@ -477,6 +484,7 @@ dele é publicado.
 - Quem mudar uma conta do mapa em `areas30.py` ou `physics30.py` muda também o `web/src/motor/fisica.js`: o `test_motor_js.py` compara os
   dois. Depois, rodar `export_areas.py exemplo`, que refaz o exemplo do teste do site.
 - Os níveis do dia e os ladrilhos só combinam com a mesma `versao`, que muda quando os trechos mudam. O motor avisa se forem diferentes.
+- O `cidades_30m.py` usa a malha municipal do IBGE guardada no cache do GitHub (`malha30-rs-v1`). Se um limite mudar, trocar o nome do cache.
 - O erro da previsão de chuva não foi medido: as medidas da correção pela régua usam a chuva que de fato caiu.
 - Mapa do resultado (decisão do Bryam em 29/12): três faixas, de `physics30.faixas`. O vermelho é a previsão; o laranja e
   o amarelo são só alerta, por fora dela. Medidas em `docs/validacao.md`.
