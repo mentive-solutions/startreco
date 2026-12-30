@@ -347,8 +347,8 @@ aqui.
 O que existe agora:
 
 - `export_areas.py` e `startreco/areas30.py`: a bacia cortada em 1.697 ladrilhos de 256 × 256 pixels, 44 MB no total, e o `areas.json` com
-  os 248 municípios com pelo menos 10% da área na bacia. Cidade de até 15 km tem um quadro só (45 delas); as outras têm blocos
-  numerados. São 1.101 quadros de 512 × 512 pixels.
+  os 248 municípios com pelo menos 10% da área na bacia. Cidade de até 15 km tem um quadro só (45 delas); as outras têm vários.
+  São 1.101 quadros de 512 × 512 pixels.
 - `previsao_30m.py`: a previsão do dia em 21 s, com a chuva do Open-Meteo e as medidas da ANA (7 postos de vazão e 2 réguas do Guaíba). Sai o nível da
   água de cada um dos 15.512 trechos nos próximos 10 dias.
 - `web/src/motor/`: `fisica.js` (as contas), `worker.js` (o Web Worker) e `index.js` (a função que a página chama).
@@ -398,6 +398,76 @@ Decisões:
 `areas30-v1`, com `areas30.tar.gz` (44 MB) e `motor30.npz` (12 MB), que o `export_areas.py pacote` monta em `out/release30` e que é enviada à
 mão. Sem ela, o `previsao30` só avisa e o site sai como antes. Passo a passo em `docs/operacao.md`.
 
+### Fase 5 - Novo fluxo do site (30/12/2026)
+
+`web/prever.html`: Brasil > estado > cidade, com o mapa travado > Prever > resultado de 10 dias na cidade inteira. A página inicial continua a
+mesma: só troca na Fase 6.
+
+| Critério de pronto | Medida |
+| --- | --- |
+| O fluxo inteiro no computador e no celular | `web/e2e/prever.spec.js`: 14 testes em cada um, pelo mapa, pelas listas e pelo teclado |
+| Numa cidade pequena e em Porto Alegre | conferido com os dados de verdade em Campo Bom, Lajeado, Porto Alegre, Viamão, Cachoeira do Sul e São Gabriel (a maior) |
+| Tempo do toque em Prever até o mapa | tabela abaixo: de 1 a 7 s, conforme a cidade |
+| Cores das cidades iguais ao resultado | 24 cidades, da maior à menor área prevista: o mesmo dia nas 24 e os mesmos km² em 22; nas outras 2, até 0,01 km² de diferença, no arredondamento |
+| O Bryam aprovar a tela | aprovada em 29/12, com dois pedidos: as cores pela previsão de 30 m e a cidade inteira no lugar dos blocos |
+
+| Cidade | Quadros | Baixa | Um núcleo do PC, rede de 9 Mbit/s | O mesmo, sem limite de rede |
+| --- | --- | --- | --- | --- |
+| Campo Bom | 1 | 0,5 MB | 1,2 s | 0,8 s |
+| Porto Alegre | 9 | 3,5 MB | 4,0 s | 2,3 s |
+| Cachoeira do Sul | 42 | 6,5 MB | 6,7 s | 4,9 s |
+
+Com a cheia de maio de 2024. O navegador inteiro ficou preso a um núcleo, porque o freio de processador do Chrome não alcança o Web Worker: a
+medida anterior desta fase (0,8 a 0,9 s "com o processador 4 vezes mais lento") era otimista. Falta medir num celular simples de verdade.
+
+O que existe agora, em `web/src/prever/`:
+
+- `estado.js`: o caminho fica no endereço (`#/RS/4314902`, e `/previsao` no resultado). Tudo se redesenha a partir dele, então o voltar do
+  navegador, o F5 e um link compartilhado caem no mesmo lugar.
+- `mapa.js`: o mapa fica travado até o resultado. Depois, zoom e arraste ficam livres até 6% além do que cabe na tela. Tocar num ponto do
+  resultado diz por escrito a faixa dele.
+- `areas.js`: limites do IBGE, os quadros que cobrem a cidade e a máscara do município. Os km² e as porcentagens só contam o município escolhido.
+- `calculo.js`: calcula os quadros em separado, em até 4 Web Workers, e cola tudo num mapa só.
+- `camada.js`: desenha a previsão com a placa de vídeo. Vermelho e laranja têm contorno, o amarelo é riscado e a parte sem previsão fica
+  em cinza riscado. Os 10 dias vão juntos: trocar de dia não refaz a imagem.
+- `linha-do-tempo.js` e `resumo.js`: botões de dia com a barrinha de cada faixa, Reproduzir, dia com mais área em risco e avisos.
+- `web/src/ibge.js`: o que o `navegar.js` já tinha do IBGE, agora comum às duas páginas.
+
+Quando algo falha: sem o IBGE, as listas e a previsão continuam, sem o contorno da cidade; o motor tenta três vezes cada arquivo, e depois a
+página explica e deixa tentar de novo; previsão de outro dia ou sem as réguas da ANA aparece com aviso.
+
+**A cidade é uma só, sem blocos.** O plano pedia blocos numerados de ~15 km nas cidades grandes. Na tela eles atrapalhavam: a pessoa tinha de
+adivinhar o bloco e nunca via a cidade toda. Por decisão do Bryam (29/12), quem usa escolhe a cidade; os quadros continuam, mas só no cálculo.
+
+- Os quadros cobrem o contorno todo do IBGE, também onde a lista do `areas.json` pula um pedaço com menos de 1 km². São 4 na maioria das
+  cidades e até 56 (São Gabriel). Os que não têm nada do município não são calculados.
+- O mapa da cidade tem no máximo 3.636 pixels de lado, dentro do que os celulares aceitam numa imagem.
+- Fora do município nada é pintado. O que é do município e fica fora da bacia aparece em cinza riscado, com legenda, e não entra nas
+  porcentagens.
+- Links antigos com o bloco (`/b3`) abrem a cidade.
+
+**As cores vêm da previsão de 30 m, não da nacional.** O plano pedia colorir estados e cidades com a previsão nacional (0,9 km). Na comparação de 29/12, com
+as duas previsões do site para os mesmos 10 dias, ela marcou ameaça em 2,2% da área das 248 cidades, na média, e a de 30 m em nenhuma:
+
+| Cidade | Nacional | 30 m |
+| --- | --- | --- |
+| Nova Santa Rita | 34,2% | 0 |
+| Canoas | 21,0% | 0 |
+| Porto Alegre | 13,4% | 0 |
+
+A pessoa veria a cidade em alerta e, ao entrar, um mapa vazio. Por decisão do Bryam (29/12), a cor sai da própria previsão de 30 m:
+
+- `pipeline/cidades_30m.py`, um passo novo do `previsao30`, faz a conta do navegador nas 248 cidades e grava `cidades30.json`: o pior dia de cada
+  cidade e os km² de cada faixa. Leva 5 s no PC num dia sem cheia e 30 s com a cheia de maio de 2024 (11 kB).
+- Três tons de vermelho, pelos km² de alagamento previsto no pior dos 10 dias: até 1, de 1 a 10 e mais de 10. Na cheia de maio seriam 83, 72 e 59
+  cidades. Os tons se distinguem entre si e do azul também na simulação de daltonismo. Azul é nada previsto; cinza, em breve.
+- O estado leva a cor da cidade mais atingida. A lista de cidades diz o mesmo por escrito, com os km², e a tela da cidade também.
+- Se o resumo falhar, a previsão sai do mesmo jeito e o mapa fica sem as cores. Previsão com mais de um dia de atraso também não colore.
+
+**A previsão muda em poucas horas.** Em 29/12, às 18h07, a chuva prevista pelo Open-Meteo levava um rio de 6.600 km² de bacia a 6 m acima da
+cheia comum. Às 21h36, com a chuva atualizada, nenhum trecho passava de 50 cm. Não é defeito: rodar de novo no PC às 21h42 deu exatamente os
+mesmos níveis do GitHub. A página avisa que o mapa muda junto com a chuva.
+
 ### Fontes a 30 m e licenças
 
 O que o projeto publica (decisão do Bryam em 29/12): nada com uso comercial, para ninguém cobrar por algo que pode salvar
@@ -436,10 +506,9 @@ dele é publicado.
 - Quem mudar uma conta do mapa em `areas30.py` ou `physics30.py` muda também o `web/src/motor/fisica.js`: o `test_motor_js.py` compara os
   dois. Depois, rodar `export_areas.py exemplo`, que refaz o exemplo do teste do site.
 - Os níveis do dia e os ladrilhos só combinam com a mesma `versao`, que muda quando os trechos mudam. O motor avisa se forem diferentes.
+- O `cidades_30m.py` usa a malha municipal do IBGE guardada no cache do GitHub (`malha30-rs-v1`). Se um limite mudar, trocar o nome do cache.
 - O erro da previsão de chuva não foi medido: as medidas da correção pela régua usam a chuva que de fato caiu.
-- Fase 5: `criaMotor().preve(quadro, mascara)` devolve as classes, os km² por faixa e os dados da previsão. A máscara é o município, para o
-  resumo não contar a cidade vizinha. O site precisa avisar quando `gerado_em` for de outro dia.
-- Fase 5, mapa do resultado (decisão do Bryam em 29/12): três faixas, de `physics30.faixas`. O vermelho é a previsão; o laranja e
+- Mapa do resultado (decisão do Bryam em 29/12): três faixas, de `physics30.faixas`. O vermelho é a previsão; o laranja e
   o amarelo são só alerta, por fora dela. Medidas em `docs/validacao.md`.
 
   | Faixa | Regra | Texto da legenda |
@@ -449,7 +518,7 @@ dele é publicado.
   | Amarelo | até 500 m da previsão e até 5 m acima da água | pode alagar, chance baixa: fique de olho |
 
   O mapa não pode depender só da cor: amarelo listrado, contorno e legenda por escrito. Sem alagamento previsto não há faixa.
-- Fase 5: o aviso de previsão provisória precisa dizer que as cheias extremas e o centro de Porto Alegre são subestimados, que o
+- O aviso de previsão provisória tem de continuar dizendo que as cheias extremas e o centro de Porto Alegre são subestimados, que o
   alagamento de rua por drenagem não é calculado e que diques, muros e bombas podem mudar o resultado.
 - Na versão nacional, `physics.volume_by_reach` usa o escoamento médio dos pixels de rio do próprio trecho, não o da bacia a
   montante, e `validate.py` escolhe a melhor fração no mesmo evento em que mede. A versão de 30 m já corrige os dois.

@@ -1,6 +1,6 @@
 name: previsao30
 # Previsão diária a 30 m na RH Guaíba: chuva do Open-Meteo + réguas da ANA -> nível da água por trecho de rio nos próximos 10 dias
-# -> Release previsao30-latest (o pages publica). Não depende do workflow forecast, que faz a previsão nacional.
+# e o resumo por cidade -> Release previsao30-latest (o pages publica). Não depende do workflow forecast, que faz a previsão nacional.
 on:
   schedule:
     - cron: "40 8 * * *"   # 05h40 de Brasília
@@ -31,9 +31,27 @@ jobs:
       - name: Previsão dos próximos 10 dias
         if: steps.motor.outputs.tem == 'sim'
         run: python pipeline/previsao_30m.py --motor out/motor30/motor30.npz --out out/previsao30
+      - name: Limites dos municípios (IBGE) já baixados
+        if: steps.motor.outputs.tem == 'sim'
+        continue-on-error: true
+        uses: actions/cache@v4
+        with: { path: out/malha30, key: malha30-rs-v1 }
+      - name: Resumo por cidade, para as cores do mapa   # se falhar, a previsão sai do mesmo jeito e o mapa fica nas cores neutras
+        id: cidades
+        if: steps.motor.outputs.tem == 'sim'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          pip install "scipy>=1.11" "rasterio>=1.3"
+          gh release download areas30-v1 -p areas30.tar.gz -D out
+          mkdir -p out/areas30 && tar -xzf out/areas30.tar.gz -C out/areas30
+          python pipeline/cidades_30m.py --areas out/areas30 --previsao out/previsao30 --malha out/malha30/rs.json
+      - if: steps.cidades.outcome == 'failure'
+        run: |
+          echo "::warning::O resumo por cidade falhou. O mapa do site sai sem as cores hoje."
       - name: Publicar na Release previsao30-latest
         if: steps.motor.outputs.tem == 'sim'
         run: |
-          tar -czf previsao30.tar.gz -C out/previsao30 niveis30.json niveis30.bin
+          tar -czf previsao30.tar.gz -C out/previsao30 $(ls out/previsao30)
           gh release view previsao30-latest >/dev/null 2>&1 || gh release create previsao30-latest --latest=false -t previsao30-latest -n "Última previsão diária a 30 m do StarTreco na RH Guaíba (protótipo, provisória). Publicada no site pelo workflow pages. Formato em docs/manifest.md. Fontes: Open-Meteo (CC BY 4.0) e ANA."
           gh release upload previsao30-latest previsao30.tar.gz --clobber

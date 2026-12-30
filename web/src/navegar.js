@@ -5,15 +5,14 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import './style.css';
+import { bbox, getJson, IBGE, malha } from './ibge.js';
 
 maplibregl.setWorkerUrl(workerUrl);
 
 const BRASIL = [[-75, -35], [-32, 6.5]];
-const IBGE = 'https://servicodados.ibge.gov.br/api';
 const PREV = './forecast/latest/';
 const VAZIO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const DIAS = 10;
-const GEO = 'formato=application/vnd.geo+json&qualidade=minima';
 
 const $ = (id) => document.getElementById(id);
 const est = { manifest: null, resumo: null, nivel: 'brasil', estado: null, regiao: null, cidade: null, ufs: [], mapaPronto: false, pedido: 0 };
@@ -33,7 +32,6 @@ const mapa = new maplibregl.Map({
 });
 
 // ---------- dados ----------
-const getJson = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); };
 const fmtKm2 = (a) => `${a.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km²`;
 const fmtPct = (p) => `${p < 1 ? p.toFixed(2) : p.toFixed(1)}%`.replace('.', ',');
 const fmtData = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
@@ -96,12 +94,6 @@ function mostrarMancha() {
 }
 
 // ---------- divisões no mapa ----------
-function bbox(geo) {
-  let b = [180, 90, -180, -90];
-  const visitar = (c) => { if (typeof c[0] === 'number') b = [Math.min(b[0], c[0]), Math.min(b[1], c[1]), Math.max(b[2], c[0]), Math.max(b[3], c[1])]; else c.forEach(visitar); };
-  (geo.features || [geo]).forEach((f) => visitar((f.geometry || f).coordinates));
-  return b;
-}
 function desenhar(geo, destaque) {
   if (!est.mapaPronto) return;
   if (mapa.getSource('div')) mapa.getSource('div').setData(geo);
@@ -161,7 +153,7 @@ async function nivelBrasil() {
   $('passo').textContent = 'Toque num estado no mapa ou escolha na lista.';
   $('resultado').hidden = true;
   try {
-    const geo = await getJson(`${IBGE}/v3/malhas/paises/BR?${GEO}&intrarregiao=UF`);
+    const geo = await malha('paises/BR', { dentro: 'UF' });
     if (n === est.pedido) desenhar(geo);
   } catch (e) { $('passo').textContent = 'Não consegui carregar o mapa dos estados no IBGE agora. Use a lista.'; }
 }
@@ -178,7 +170,7 @@ async function escolherEstado(id) {
   try {
     const [regs, geo] = await Promise.all([
       getJson(`${IBGE}/v1/localidades/estados/${uf.id}/regioes-intermediarias`),
-      getJson(`${IBGE}/v3/malhas/estados/${uf.id}?${GEO}&intrarregiao=regiao-intermediaria`),
+      malha(`estados/${uf.id}`, { dentro: 'regiao-intermediaria' }),
     ]);
     if (n !== est.pedido) return;
     est.regioes = regs.sort((a, b) => a.nome.localeCompare(b.nome));
@@ -202,7 +194,7 @@ async function escolherRegiao(id) {
   try {
     const [muns, geo] = await Promise.all([
       getJson(`${IBGE}/v1/localidades/regioes-intermediarias/${reg.id}/municipios`),
-      getJson(`${IBGE}/v3/malhas/regioes-intermediarias/${reg.id}?${GEO}&intrarregiao=municipio`),
+      malha(`regioes-intermediarias/${reg.id}`, { dentro: 'municipio' }),
     ]);
     if (n !== est.pedido) return;
     est.cidades = muns.map((m) => ({ id: m.id, nome: m.nome })).sort((a, b) => a.nome.localeCompare(b.nome));
@@ -230,7 +222,7 @@ async function escolherCidade(id) {
   $('res-chuva').textContent = '';
   let geo;
   try {
-    geo = await getJson(`${IBGE}/v3/malhas/municipios/${cid.id}?${GEO}`);
+    geo = await malha(`municipios/${cid.id}`);
   } catch (e) {
     if (n === est.pedido) $('passo').textContent = `Não consegui carregar o contorno de ${cid.nome} no IBGE agora.`;
     return;

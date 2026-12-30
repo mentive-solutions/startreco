@@ -17,7 +17,8 @@ Os pacotes de área e o arquivo do motor ficam na Release `areas30-v1`. Só muda
 
 Conferência:
 
-1. O log do `previsao30` mostra as réguas usadas, o nível do Guaíba nos 10 dias e quantos trechos passam da cheia comum.
+1. O log do `previsao30` mostra as réguas usadas, o nível do Guaíba nos 10 dias e quantos trechos passam da cheia comum. O passo do resumo mostra
+   quantas cidades têm alagamento previsto e as mais atingidas. Se só ele falhar, sai um aviso, e o mapa do site fica sem as cores nesse dia.
 2. `reguas` vazia no `niveis30.json`: a ANA não respondeu, e a previsão saiu só com a chuva. Um dia não é problema; vários dias seguidos
    precisam de atenção, porque as cheias extremas saem mais baixas sem as réguas.
 3. "Open-Meteo não respondeu" ou "falhas demais": a previsão do dia não sai e o site mantém a anterior. Rodar de novo à mão.

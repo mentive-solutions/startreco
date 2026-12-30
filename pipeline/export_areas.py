@@ -7,7 +7,7 @@
     python pipeline/export_areas.py pacote       out/release30: os dois arquivos da Release areas30-v1
     python pipeline/export_areas.py exemplo      web/e2e/fixtures/motor: Campo Bom em maio/2024, para o teste do site
 
-A cidade que cabe em 512 x 512 pixels tem um quadro só, centrado nela. A maior é coberta por blocos numerados.
+A cidade que cabe em 512 x 512 pixels tem um quadro só, centrado nela. A maior é coberta por vários, lado a lado, que o site junta.
 """
 import argparse, hashlib, json, logging, math, os, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -24,7 +24,7 @@ log = logging.getLogger("export_areas")
 IBGE = "https://servicodados.ibge.gov.br/api"
 UF = "43"                 # a RH Guaíba fica toda no Rio Grande do Sul
 MIN_FRAC = 0.10           # parte do município dentro da bacia para ele entrar
-MIN_BLOCO_KM2 = 1.0       # bloco com menos que isto do município não vira opção
+MIN_BLOCO_KM2 = 1.0       # quadro com menos que isto do município não entra na lista (o site calcula mesmo assim)
 SITE_MAX_MB = 1000        # limite do GitHub Pages
 EXEMPLOS = {"Porto Alegre": "4314902", "Lajeado": "4311403"}
 
