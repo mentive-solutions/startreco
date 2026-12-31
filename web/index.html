@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="./src/icone.svg" />
   <title>StarTreco · Onde pode alagar nos próximos 10 dias</title>
-  <meta name="description" content="Escolha a cidade e veja no mapa onde pode alagar nos próximos 10 dias, com detalhe de 30 metros. Gratuito. Protótipo da Mentive para a região do Guaíba." />
+  <meta name="description" content="Escolha a cidade e veja no mapa onde pode alagar nos próximos 10 dias, com detalhe de 30 metros. Gratuito. Protótipo da Mentive, por enquanto em cidades do Rio Grande do Sul e do Paraná." />
 </head>
 <body class="prever">
   <header class="topo">
@@ -65,7 +65,7 @@
           <summary>O que esta previsão não vê</summary>
           <ul>
             <li>Bueiros e a rede de esgoto da chuva: uma rua pode alagar mesmo sem cor no mapa.</li>
-            <li>Diques, muros e bombas podem segurar a água ou falhar, e mudar o resultado.</li>
+            <li>Diques, muros, túneis e bombas podem segurar a água ou falhar, e mudar o resultado.</li>
             <li>Cheias extremas saem menores do que são. No teste com maio de 2024, parte do Centro Histórico de Porto Alegre alagou e não foi marcada.</li>
             <li>A chuva prevista muda em poucas horas, e o mapa muda junto. Volte a olhar todos os dias.</li>
           </ul>
@@ -83,24 +83,26 @@
   <dialog id="sobre" class="sobre" aria-labelledby="sobre-titulo">
     <form method="dialog"><button class="fechar" aria-label="Fechar">×</button></form>
     <h2 id="sobre-titulo">Sobre o StarTreco</h2>
-    <p>O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com detalhe de 30 metros. É um protótipo da Mentive, gratuito, e por enquanto cobre a Região Hidrográfica do Guaíba, no Rio Grande do Sul.</p>
+    <p>O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com detalhe de 30 metros. É um protótipo da Mentive, gratuito, e cresce uma bacia de rio por vez. Por enquanto, cobre:</p>
+    <ul id="regioes"></ul>
     <h3>Como funciona</h3>
     <ol>
       <li><b>Chuva:</b> várias vezes por dia, o StarTreco busca a chuva dos últimos meses e a prevista para os próximos 10 dias.</li>
-      <li><b>Rios:</b> calcula, dia a dia, quanto dessa chuva o solo absorve e quanto chega a cada um dos cerca de 15 mil trechos de rio da bacia, somando a água que vem de cima. As medidas diárias da ANA corrigem a conta.</li>
+      <li><b>Rios:</b> calcula, dia a dia, quanto dessa chuva o solo absorve e quanto chega a cada trecho de rio da bacia, somando a água que vem de cima. As medidas diárias da ANA corrigem a conta.</li>
       <li><b>Relevo:</b> quando o rio passa da cheia comum, a água se espalha pelas partes mais baixas ligadas a ele, sem contar a altura dos prédios.</li>
       <li><b>Mapa:</b> quando você escolhe a cidade, o seu aparelho junta o relevo dela com o nível dos rios e desenha os 10 dias.</li>
     </ol>
     <h3>O que as cores dizem</h3>
     <ul>
       <li><b>Vermelho, alagamento previsto:</b> onde o modelo calcula mais de 30 cm de água, com o contorno corrigido.</li>
-      <li><b>Laranja, pode alagar com chance alta:</b> até 200 m da água prevista e até 1,5 m acima dela.</li>
+      <li><b>Laranja, pode alagar com chance alta:</b> até 200 m da água prevista e até 1,5 m acima dela. Na bacia do rio Chopim, também os córregos que podem transbordar. Eles enchem em poucas horas, e a conta é por dia: por isso não chegam ao vermelho.</li>
       <li><b>Amarelo riscado, pode alagar com chance baixa:</b> até 500 m da água prevista e até 5 m acima dela. Fique de olho.</li>
-      <li><b>Cinza riscado, sem previsão:</b> a parte da cidade que fica fora da bacia do Guaíba.</li>
+      <li><b>Cinza riscado, sem previsão:</b> a parte da cidade que fica fora das bacias com previsão.</li>
       <li><b>Cidades e estado em tons de vermelho:</b> quanto alagamento está previsto ali no pior dos 10 dias. Quanto mais escuro, maior a área.</li>
     </ul>
     <h3>Quanto acerta</h3>
     <p>No teste com a cheia de maio de 2024 em Porto Alegre, Canoas e Eldorado do Sul, usando a chuva medida, a área prevista e a área alagada vista por satélite coincidiram em 70% (IoU de 0,70). O erro da previsão de chuva ainda não foi medido, então o acerto do dia a dia tende a ser menor.</p>
+    <p>Em Francisco Beltrão não há imagem de satélite de uma cheia para comparar. Numa cheia do tamanho da de outubro de 2022, 82% das áreas de risco mapeadas pelo Serviço Geológico do Brasil ficam em vermelho ou laranja.</p>
     <h3>Uso livre, sem cobrança</h3>
     <p>O StarTreco é gratuito, e ninguém pode cobrar por ele. O código é público, sob a licença PolyForm Noncommercial 1.0.0, e os dados, sob a CC BY-NC-SA 4.0. Os dados das fontes abaixo continuam com as licenças delas.</p>
     <h3>Fontes e licenças</h3>
@@ -113,7 +115,8 @@
       <li>Solo: ISRIC SoilGrids 2.0 (CC BY 4.0).</li>
       <li>Água permanente: JRC Global Surface Water, Comissão Europeia e Google (Pekel et al., 2016).</li>
       <li>Cheias usadas no treino e no teste: base da UFRGS no Zenodo, 14617475 (CC BY 4.0), e Copernicus Emergency Management Service, © União Europeia, com informação modificada.</li>
-      <li>Limite da bacia: SEMA-RS. Limites de estados e municípios: IBGE.</li>
+      <li>Limite das bacias: SEMA-RS (Guaíba) e ANA. Limites de estados e municípios: IBGE.</li>
+      <li>Áreas de risco usadas no teste: Serviço Geológico do Brasil.</li>
       <li>Mapa base: © colaboradores do OpenStreetMap (ODbL).</li>
     </ul>
     <p class="sobre-rodape">Mentive · código em <a href="https://github.com/mentive-solutions/startreco">github.com/mentive-solutions/startreco</a></p>

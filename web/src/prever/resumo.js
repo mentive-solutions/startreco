@@ -9,6 +9,8 @@ export const diaMes = (iso) => meioDia(iso).toLocaleDateString('pt-BR', { day: '
 export const porExtenso = (iso) => meioDia(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
 export const km2 = (x) => (x <= 0 ? '0 km²' : x < 0.1 ? '< 0,1 km²' : `${n1(x)} km²`);
+/** ['a', 'b', 'c'] vira 'a, b e c'. */
+export const enumera = (textos) => new Intl.ListFormat('pt-BR').format(textos);
 export const pct = (x, total) => { const p = total > 0 ? (100 * x) / total : 0; return p <= 0 ? '0%' : p < 0.1 ? '< 0,1%' : `${n1(p)}%`; };
 
 /** Faixas do mapa, da mais grave para a mais leve. faixa: o número que o motor usa. */
@@ -34,16 +36,24 @@ const deQuando = (previsao, hoje) => { const de = hojeIso(new Date(previsao.gera
 /** Cor de uma cidade, de 1 (clara) a 3 (escura), pelos km² de alagamento previsto no pior dos 10 dias. As faixas estão na legenda do index.html. */
 export const grau = (x) => (x > 10 ? 3 : x > 1 ? 2 : 1);
 
-/** O que o mapa de estados e cidades mostra da previsão atual: { cidades, texto }. resumo: o cidades30.json. Previsão velha não colore nada. */
-export function situacao(resumo, hoje = hojeIso()) {
-  const { de, atraso } = deQuando(resumo, hoje), todas = Object.values(resumo.cidades), n = todas.filter((c) => c.km2[0] > 0).length;
-  if (atraso > 1) return { cidades: {}, texto: `A última previsão é de ${diaMes(de)}, há ${atraso} dias. Por isso o mapa não mostra onde há alagamento previsto.` };
-  const total = `das ${resumo.calculados} cidades com previsão`, ontem = atraso === 1 ? ` A previsão de hoje ainda não saiu. Esta é de ontem, ${diaMes(de)}.` : '';
-  if (!todas.length) return { cidades: {}, texto: `Nenhum alagamento previsto nos próximos 10 dias em nenhuma ${total}.${ontem}` };
-  return { cidades: resumo.cidades, texto: `${n ? 'Há alagamento previsto' : 'Pode alagar'} em ${n || todas.length} ${total}, nos próximos 10 dias.${ontem}` };
+const naBacia = (rs) => (rs.length > 3 ? `em ${rs.length} bacias` : enumera(rs.map((r) => `na ${r.titulo}`)));
+
+/** O que o mapa de estados e cidades mostra da previsão atual: { cidades: { código: { km2, data } }, texto }. resumos: o cidades30.json de cada
+ *  região, com o titulo dela; só o titulo, se ele não veio. Previsão velha não colore nada. Da cidade em duas bacias fica a parte com mais alagamento: a soma, só ao abrir. */
+export function situacao(resumos, hoje = hojeIso()) {
+  const faltam = resumos.filter((r) => !r.gerado_em), lidos = resumos.filter((r) => r.gerado_em).map((r) => ({ ...r, ...deQuando(r, hoje) })).sort((a, b) => a.atraso - b.atraso), boas = lidos.filter((r) => r.atraso <= 1), velhas = lidos.slice(boas.length), cidades = {};
+  if (!lidos.length) return { cidades, texto: '' };
+  if (!boas.length) return { cidades, texto: `A última previsão é de ${diaMes(velhas[0].de)}, há ${velhas[0].atraso} dias. Por isso o mapa não mostra onde há alagamento previsto.` };
+  for (const r of boas) for (const [c, { dia, km2: k }] of Object.entries(r.cidades)) if (!(cidades[c]?.km2[0] >= k[0])) cidades[c] = { km2: k, data: r.dias[dia] };
+  const todas = Object.values(cidades), n = todas.filter((c) => c.km2[0] > 0).length, total = `das ${boas.reduce((s, r) => s + r.calculados, 0)} cidades com previsão`;
+  const ontem = boas.filter((r) => r.atraso === 1), avisa = [];
+  if (ontem.length) avisa.push(ontem.length === lidos.length ? `A previsão de hoje ainda não saiu. Esta é de ontem, ${diaMes(ontem[0].de)}.` : `A previsão de hoje ainda não saiu ${naBacia(ontem)}: lá, vale a de ontem.`);
+  if (velhas.length + faltam.length) avisa.push(`Sem previsão atual ${naBacia([...velhas, ...faltam])}: lá, o mapa não mostra se há alagamento previsto.`);
+  const frase = !todas.length ? `Nenhum alagamento previsto nos próximos 10 dias em nenhuma ${total}.` : `${n ? 'Há alagamento previsto' : 'Pode alagar'} em ${n || todas.length} ${total}, nos próximos 10 dias.`;
+  return { cidades, texto: [frase, ...avisa].join(' ') };
 }
-/** O pior dia de uma cidade em palavras. c: uma cidade do cidades30.json. */
-export const piorDaCidade = (c, dias) => `${c.km2[0] > 0 ? `${km2(c.km2[0])} de alagamento previsto` : 'pode alagar numa parte'} em ${diaMes(dias[c.dia])}`;
+/** O pior dia de uma cidade em palavras. c: uma cidade de situacao. */
+export const piorDaCidade = (c) => `${c.km2[0] > 0 ? `${km2(c.km2[0])} de alagamento previsto` : 'pode alagar numa parte'} em ${diaMes(c.data)}`;
 
 /** Avisos sobre a previsão carregada (além do aviso fixo da página). */
 export function avisos(previsao, hoje = hojeIso()) {

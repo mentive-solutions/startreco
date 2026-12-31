@@ -2,18 +2,19 @@
 import '../style.css';
 import './prever.css';
 import { bbox } from '../ibge.js';
-import { DENTRO, SEM } from '../motor/fisica.js';
+import { DENTRO, LARANJA, SEM } from '../motor/fisica.js';
 import { criaMotor, quantos } from '../motor/index.js';
-import { caixaDaCidade, caixaDoQuadro, carregaAreas, carregaPrevisao, carregaResumo, contorno, junta, malhaDasCidades, malhaDosEstados, nomes } from './areas.js';
+import { caixaDaCidade, carregaAreas, carregaPrevisao, carregaRegioes, carregaResumo, contorno, juntaCidades, malhaDasCidades, malhaDosEstados, nomes } from './areas.js';
 import { cidadeLimpa, preveCidade } from './calculo.js';
 import { acima, arruma, escreveRota, leRota, nivel, siglaDe, UFS } from './estado.js';
 import { criaLinhaDoTempo } from './linha-do-tempo.js';
 import { BRASIL, criaMapa } from './mapa.js';
-import { avisos, FAIXAS, feitaEm, grau, hojeIso, km2, pct, piorDaCidade, piorDia, porExtenso, situacao } from './resumo.js';
+import { avisos, enumera, FAIXAS, feitaEm, grau, hojeIso, km2, pct, piorDaCidade, piorDia, porExtenso, situacao } from './resumo.js';
 
 const $ = (id) => document.getElementById(id);
 const mostra = (id, sim) => { $(id).hidden = !sim; };
-let areas = null, cidades = {}, rota = {}, onde = 'brasil', pedido = 0, motor = null, linha = null, atual = null, foco = false;
+const lidas = new Map(); // região -> areas.json dela, à medida que os estados são abertos
+let regioes = [], cidades = {}, rota = {}, onde = 'brasil', pedido = 0, motor = null, linha = null, atual = null, foco = false;
 
 // ---------- mapa ----------
 let mapa;
@@ -33,12 +34,14 @@ function tocou(chave) {
 /** Texto do ponto tocado no resultado. */
 function oQueHa(lon, lat) {
   if (!atual) return '';
-  const { oeste, norte, res } = areas.grade, m = atual.mapa, r = Math.floor((norte - lat) / res) - m.r, c = Math.floor((lon - oeste) / res) - m.c;
+  const { oeste, norte, res } = atual.grade, m = atual.mapa, r = Math.floor((norte - lat) / res) - m.r, c = Math.floor((lon - oeste) / res) - m.c;
   const v = r < 0 || c < 0 || r >= m.h || c >= m.w ? 0 : m.dados[r * m.w + c];
   if (!(v & DENTRO)) return `Fora de ${nomeDaCidade()}. Para ver aqui, volte e escolha a outra cidade.`;
-  if (v & SEM) return 'Este ponto fica fora da bacia do Guaíba: ainda não há previsão aqui.';
+  if (v & SEM) return `Este ponto fica fora ${daBacia(atual.partes)}: ainda não há previsão aqui.`;
   const f = FAIXAS.find((x) => x.faixa === ((v >>> (2 * atual.dia)) & 3));
-  return f ? `${f.nome}${f.explica ? ` (${f.explica})` : ''}.` : 'Nada previsto neste ponto, neste dia.';
+  if (!f) return 'Nada previsto neste ponto, neste dia.';
+  const porque = f.faixa === LARANJA && atual.partes.some((p) => p.regiao.corregos) ? 'perto da água prevista, ou junto de um córrego que pode transbordar' : f.explica;
+  return `${f.nome}${porque ? ` (${porque})` : ''}.`;
 }
 
 // ---------- caminho ----------
@@ -48,6 +51,7 @@ function vai(nova, { focar = true } = {}) {
   if (location.hash === h) desenha(); else location.hash = h;
 }
 const nomeDaCidade = () => cidades[rota.cidade]?.nome;
+const daBacia = (partes) => (partes.length > 1 ? 'das bacias com previsão' : `da ${partes[0].regiao.titulo}`);
 
 /** Os níveis acima do atual; o atual já é o título. */
 function trilha() {
@@ -69,7 +73,15 @@ const grupo = (rotulo, itens, desliga) => {
   return g;
 };
 const porNome = (a, b) => a[1].localeCompare(b[1], 'pt-BR');
-const cobertos = () => new Set(Object.keys(cidades).map(siglaDe));
+const cobertos = () => new Set(regioes.flatMap((r) => r.estados));
+const doEstado = (uf) => regioes.filter((r) => r.estados.includes(uf));
+const falta = (uf) => doEstado(uf).some((r) => !lidas.has(r));
+
+/** Lê a lista de cidades das regiões do estado. A que não vier fica de fora, e a próxima visita ao estado tenta de novo. */
+async function leEstado(uf) {
+  await Promise.all(doEstado(uf).filter((r) => !lidas.has(r)).map((r) => carregaAreas(r).then((a) => lidas.set(r, a), () => { /* o SEM_LISTA avisa */ })));
+  cidades = juntaCidades(regioes.filter((r) => lidas.has(r)).map((r) => [r, lidas.get(r)])); // na ordem da lista, e não na de chegada
+}
 
 function listaEstados() {
   const tem = cobertos(), todos = Object.values(UFS).map((u) => [u.sigla, u.nome]);
@@ -117,12 +129,15 @@ function tela(titulo, passo) {
 /** O botão grande, ou nada. */
 function acao(texto, faz) { $('acao').textContent = texto; $('acao').onclick = faz; mostra('acao', !!texto); }
 const erro = (texto) => { $('erro').textContent = texto; mostra('erro', true); };
-const SEM_IBGE = 'O mapa de limites do IBGE não respondeu agora.';
+const SEM_IBGE = 'O mapa de limites do IBGE não respondeu agora.', SEM_LISTA = 'A lista de cidades com previsão não carregou. Atualize a página em alguns minutos.';
 
-/** Previsão atual das cidades. Se não veio, ou é de outra versão dos pacotes, o mapa fica nas cores neutras. */
-async function alerta() {
-  const r = await carregaResumo();
-  return r && r.versao === areas?.versao ? { dias: r.dias, ...situacao(r) } : { cidades: {}, texto: '' };
+/** Previsão atual das cidades destas regiões. A que não veio, ou é de outra versão dos pacotes, fica nas cores neutras. uf: só as cidades dele. */
+async function alerta(quais, uf) {
+  const lidos = await Promise.all(quais.map(async (r) => ({ ...(await carregaResumo(r)), titulo: r.titulo, areas: lidas.get(r) })));
+  const daqui = (codigos) => codigos.filter((c) => !uf || siglaDe(c) === uf);
+  return situacao(lidos.map((r) => (!r.gerado_em || (r.areas && r.areas.versao !== r.versao) ? { titulo: r.titulo } : {
+    ...r, cidades: Object.fromEntries(daqui(Object.keys(r.cidades)).map((c) => [c, r.cidades[c]])), calculados: uf && r.areas ? daqui(Object.keys(r.areas.municipios)).length : r.calculados,
+  })));
 }
 /** A frase sobre a previsão atual e, se há cidade colorida, a legenda. */
 function mostraCores(texto, legenda) {
@@ -142,25 +157,27 @@ async function desenha() {
   const n = ++pedido, vale = () => n === pedido, antes = rota;
   linha?.para(); linha = null; atual = null;
   motor?.fecha(); motor = null; // quem saiu no meio do cálculo não gasta mais bateria com ele
-  const pedida = arruma(leRota(location.hash), cidades);
-  rota = pedida; onde = nivel(rota);
+  $('carregando').textContent = 'Carregando…'; mostra('carregando', true);
+  const crua = leRota(location.hash);
+  if (falta(crua.uf)) { await leEstado(crua.uf); if (!vale()) return; }
+  rota = arruma(crua, cidades); onde = nivel(rota);
   if (rota.cidade) history.replaceState(null, '', escreveRota(rota)); // um link antigo fica com o endereço de hoje
   if (rota.uf !== antes.uf) listaCidades(rota.uf);
-  $('carregando').textContent = 'Carregando…'; mostra('carregando', true);
   try {
     await { brasil, estado, cidade }[onde](vale);
   } finally { if (vale()) mostra('carregando', false); }
+  if (vale() && (!regioes.length || falta(rota.uf))) erro(SEM_LISTA);
 }
 
 function limpa() { mapa.faixas(null); mapa.cidade(null); mapa.divisoes(null); }
 const pinta = (geo, extra) => ({ ...geo, features: geo.features.map((f) => ({ ...f, properties: { ...f.properties, codarea: String(f.properties.codarea), ...extra(String(f.properties.codarea)) } })) });
 
 async function brasil(vale) {
-  tela('Onde você quer ver?', 'Toque num estado no mapa ou escolha na lista. A previsão detalhada começou pelo Rio Grande do Sul, na região do Guaíba.');
-  const tem = cobertos();
+  const tem = cobertos(), quais = [...tem].map((s) => UFS[s].nome).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  tela('Onde você quer ver?', `Toque num estado no mapa ou escolha na lista.${quais.length ? ` Já há previsão detalhada em parte das cidades ${quais.length > 4 ? `de ${quais.length} estados` : `destes estados: ${enumera(quais)}`}.` : ''}`);
   await mapa.pronto; if (!vale()) return;
   limpa(); mapa.trava(BRASIL, 12);
-  const [geo, { value: al }] = await Promise.allSettled([malhaDosEstados(), alerta()]); if (!vale()) return;
+  const [geo, { value: al }] = await Promise.allSettled([malhaDosEstados(), alerta(regioes)]); if (!vale()) return;
   const pior = {}; // a cor do estado é a da cidade mais atingida
   for (const [c, v] of Object.entries(al.cidades)) { const s = siglaDe(c); pior[s] = Math.max(pior[s] || 0, grau(v.km2[0])); }
   mostraCores(al.texto, Object.keys(pior).length && 'Alagamento previsto na cidade mais atingida, no pior dos 10 dias');
@@ -169,20 +186,20 @@ async function brasil(vale) {
 }
 
 async function estado(vale) {
-  const uf = UFS[rota.uf], tem = cobertos().has(uf.sigla), suas = Object.entries(cidades).filter(([c]) => siglaDe(c) === uf.sigla);
-  tela(uf.nome, tem ? 'Toque numa cidade no mapa ou escolha na lista para ver os próximos 10 dias. As cinzas chegam em breve.' : `${uf.nome} ainda não tem previsão detalhada. Ela começou pela região do Guaíba, no Rio Grande do Sul, e vai crescer aos poucos.`);
-  if (rota.emBreve) emBreve(rota.emBreve);
+  const uf = UFS[rota.uf], suas = Object.entries(cidades).filter(([c]) => siglaDe(c) === uf.sigla), tem = suas.length > 0;
+  tela(uf.nome, tem ? 'Toque numa cidade no mapa ou escolha na lista para ver os próximos 10 dias. As cinzas chegam em breve.' : falta(uf.sigla) ? '' : `${uf.nome} ainda não tem previsão detalhada. Ela cresce aos poucos pelo Brasil.`);
+  if (rota.emBreve && !falta(uf.sigla)) emBreve(rota.emBreve);
   await mapa.pronto; if (!vale()) return;
   limpa();
-  if (tem) mapa.trava(junta(suas.flatMap(([, v]) => v.quadros.map((q) => caixaDoQuadro(areas.grade, q)))), 16);
-  const [geo, lista, { value: al }] = await Promise.allSettled([malhaDasCidades(uf.id), nomes(uf.id), alerta()]); if (!vale()) return;
+  if (tem) mapa.trava(caixaDaCidade(suas.flatMap(([, v]) => v.partes)), 16);
+  const [geo, lista, { value: al }] = await Promise.allSettled([malhaDasCidades(uf.id), nomes(uf.id), alerta(doEstado(uf.sigla), uf.sigla)]); if (!vale()) return;
   listaCidades(uf.sigla, lista.value, al.cidades);
   if (tem) mostraCores(al.texto, Object.keys(al.cidades).length && 'Alagamento previsto no pior dos 10 dias');
   if (!geo.value) { erro(`${SEM_IBGE} ${tem ? 'Use a lista de cidades.' : ''}`); return; }
   if (!tem) mapa.trava(bbox(geo.value), 16);
   mapa.divisoes(pinta(geo.value, (c) => {
     const ok = !!cidades[c], nome = cidades[c]?.nome || lista.value?.get(c) || 'Cidade', r = ok && al.cidades[c];
-    return { nome: r ? `${nome} · ${piorDaCidade(r, al.dias)}` : ok ? nome : `${nome} · em breve`, ativo: ok, grau: r ? grau(r.km2[0]) : 0 };
+    return { nome: r ? `${nome} · ${piorDaCidade(r)}` : ok ? nome : `${nome} · em breve`, ativo: ok, grau: r ? grau(r.km2[0]) : 0 };
   }));
 }
 
@@ -191,25 +208,25 @@ const contornoOuNada = (cod) => contorno(cod).catch(() => null);
 
 /** Trava o mapa na cidade e devolve o que a previsão precisa. */
 async function prepara(vale) {
-  const { quadros } = cidades[rota.cidade], { grade } = areas;
+  const { partes } = cidades[rota.cidade];
   await mapa.pronto; if (!vale()) return null;
-  limpa(); mapa.trava(caixaDaCidade(grade, quadros), 24);
+  limpa(); mapa.trava(caixaDaCidade(partes), 24);
   const geo = await contornoOuNada(rota.cidade); if (!vale()) return null;
-  if (geo) { mapa.cidade(geo); mapa.trava(caixaDaCidade(grade, quadros, geo), 24); }
-  return { grade, quadros, geo };
+  if (geo) { mapa.cidade(geo); mapa.trava(caixaDaCidade(partes, geo), 24); }
+  return { partes, geo };
 }
 
 /** A previsão atual, se nela a cidade está inteira na bacia e sem nada previsto em nenhum dia. Senão, null: é preciso calcular. */
-async function semNada({ geo }) {
-  const r = geo && await carregaResumo();
-  if (!r?.limpas?.includes(rota.cidade) || r.versao !== areas.versao) return null;
-  const pv = await carregaPrevisao();
+async function semNada({ partes: [{ regiao, versao }, outra], geo }) {
+  const r = geo && !outra && await carregaResumo(regiao);
+  if (!r?.limpas?.includes(rota.cidade) || r.versao !== versao) return null;
+  const pv = await carregaPrevisao(regiao);
   return pv?.gerado_em === r.gerado_em ? pv : null; // a página guarda o resumo por uma hora: pode já haver previsão mais nova
 }
 
 async function calcula(p, vale) {
   const meu = motor = criaMotor({ trabalhadores: quantos() });
-  const r = await preveCidade(meu, p, (x) => { if (vale() && p.quadros.length > 1) $('carregando').textContent = `Montando o mapa… ${Math.floor(100 * x)}%`; });
+  const r = await preveCidade(meu, p, (x) => { if (vale() && p.partes.flatMap((y) => y.quadros).length > 1) $('carregando').textContent = `Montando o mapa… ${Math.floor(100 * x)}%`; });
   if (vale()) { meu.fecha(); motor = null; } // devolve a memória; se precisar de novo, os arquivos estão no cache do navegador
   return r;
 }
@@ -217,14 +234,15 @@ async function calcula(p, vale) {
 async function cidade(vale) {
   onde = 'prevendo'; tela(nomeDaCidade(), 'Montando o mapa dos próximos 10 dias…');
   $('carregando').textContent = 'Montando o mapa…';
-  alerta().then((al) => { const r = vale() && onde === 'prevendo' && al.cidades[rota.cidade]; if (r) mostraCores(`Na cidade toda, ${piorDaCidade(r, al.dias)}.`); });
+  const { partes } = cidades[rota.cidade];
+  if (partes.length === 1) alerta([partes[0].regiao]).then((al) => { const r = vale() && onde === 'prevendo' && al.cidades[rota.cidade]; if (r) mostraCores(`Na cidade toda, ${piorDaCidade(r)}.`); });
   try {
     const p = await prepara(vale); if (!p) return;
     const pv = await semNada(p); if (!vale()) return;
     const r = pv ? cidadeLimpa(p, pv) : await calcula(p, vale); if (!vale()) return;
     onde = 'resultado'; tela(nomeDaCidade(), '');
     atual = { ...r, ...p, dia: 0 };
-    mapa.faixas(r.mapa, p.grade); resultado(atual); mapa.libera();
+    mapa.faixas(r.mapa, r.grade); resultado(atual); mapa.libera();
   } catch (e) {
     if (!vale()) return;
     motor?.fecha(); motor = null; // a próxima tentativa baixa tudo de novo
@@ -234,11 +252,11 @@ async function cidade(vale) {
 }
 
 // ---------- resultado ----------
-function resultado({ dias, km2: tabela, sem_km2: sem, previsao: pv, geo }) {
-  const hoje = hojeIso(), pior = piorDia(tabela), nada = pior < 0, falta = sem >= 0.1; // falta: há um pedaço riscado que dá para ver no mapa
-  const { bacia } = cidades[rota.cidade];
-  $('sem-previsao-texto').textContent = `Sem previsão: ${bacia < 1 ? `${Math.round(100 * (1 - bacia))}% do município fica ` : ''}fora da bacia do Guaíba`;
-  mostra('sem-previsao', falta);
+function resultado({ dias, km2: tabela, sem_km2: sem, previsoes, partes, geo }) {
+  const hoje = hojeIso(), pior = piorDia(tabela), nada = pior < 0, pedaco = sem >= 0.1; // pedaco: há um pedaço riscado que dá para ver no mapa
+  const { bacia } = cidades[rota.cidade], titulos = partes.map((p) => p.regiao.titulo), maisVelha = previsoes.reduce((a, b) => (b.gerado_em < a.gerado_em ? b : a));
+  $('sem-previsao-texto').textContent = `Sem previsão: ${bacia < 1 ? `${Math.round(100 * (1 - bacia))}% do município fica ` : ''}fora ${daBacia(partes)}`;
+  mostra('sem-previsao', pedaco);
   const mostraDia = (d) => {
     const t = tabela[d], total = t.reduce((a, b) => a + b, 0);
     atual.dia = d;
@@ -251,8 +269,8 @@ function resultado({ dias, km2: tabela, sem_km2: sem, previsao: pv, geo }) {
       tr.append(th, cel(km2(t[f.faixa])), cel(pct(t[f.faixa], total)));
       return tr;
     }));
-    const chuva = pv.chuva?.media_da_bacia_mm?.[d];
-    $('contexto').textContent = `${chuva === undefined ? '' : `Chuva média na bacia do Guaíba neste dia: ${Math.round(chuva)} mm. `}As porcentagens são ${!geo ? 'da área mostrada no mapa' : falta ? `da parte de ${nomeDaCidade()} que tem previsão` : `da área de ${nomeDaCidade()}`}. Previsão feita em ${feitaEm(pv)}.`;
+    const chuva = previsoes.map((pv, i) => [pv.chuva?.media_da_bacia_mm?.[pv.dias.indexOf(dias[d])], titulos[i]]).filter(([mm]) => mm !== undefined);
+    $('contexto').textContent = `${chuva.map(([mm, titulo]) => `Chuva média na ${titulo} neste dia: ${Math.round(mm)} mm. `).join('')}As porcentagens são ${!geo ? 'da área mostrada no mapa' : pedaco ? `da parte de ${nomeDaCidade()} que tem previsão` : `da área de ${nomeDaCidade()}`}. Previsão feita em ${feitaEm(maisVelha)}.`;
     frase(d);
   };
   const frase = (d) => {
@@ -264,7 +282,9 @@ function resultado({ dias, km2: tabela, sem_km2: sem, previsao: pv, geo }) {
     p.replaceChildren('Dia com mais área em risco: ', b);
   };
   linha = criaLinhaDoTempo({ raiz: $('dias'), tocar: $('tocar'), dias, tabela, hoje, aoMudar: mostraDia });
-  $('avisos').replaceChildren(...avisos(pv, hoje).map((x) => Object.assign(document.createElement('li'), { textContent: x })));
+  const lista = previsoes.flatMap((pv, i) => avisos(pv, hoje).map((x) => (partes.length > 1 ? `Na ${titulos[i]}: ${x}` : x)));
+  for (const { regiao } of partes) if (regiao.avisos?.[rota.cidade]) lista.push(regiao.avisos[rota.cidade]);
+  $('avisos').replaceChildren(...lista.map((x) => Object.assign(document.createElement('li'), { textContent: x })));
   $('fala').textContent = `Previsão pronta para ${nomeDaCidade()}. ${nada ? 'Nenhum alagamento previsto nos próximos 10 dias.' : `Dia com mais área em risco: ${porExtenso(dias[pior])}.`}`;
 }
 
@@ -272,8 +292,8 @@ function resultado({ dias, km2: tabela, sem_km2: sem, previsao: pv, geo }) {
 $('abrir-sobre').addEventListener('click', () => $('sobre').showModal());
 window.addEventListener('hashchange', desenha);
 (async () => {
-  try { areas = await carregaAreas(); cidades = areas.municipios; } catch (e) { /* sem os pacotes, todas as cidades ficam em breve */ }
+  try { regioes = await carregaRegioes(); } catch (e) { /* sem a lista, todos os estados ficam em breve, e o SEM_LISTA avisa */ }
+  $('regioes').replaceChildren(...regioes.map((r) => Object.assign(document.createElement('li'), { textContent: `${r.titulo[0].toUpperCase()}${r.titulo.slice(1)} (${enumera(r.estados)})` })));
   listaEstados();
   await desenha();
-  if (!areas) erro('A lista de cidades com previsão não carregou. Atualize a página em alguns minutos.');
 })();

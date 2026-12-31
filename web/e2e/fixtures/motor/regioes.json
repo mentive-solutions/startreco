@@ -1,0 +1,12 @@
+[
+  {
+    "nome": "guaiba",
+    "titulo": "bacia do Guaíba",
+    "estados": [
+      "RS"
+    ],
+    "areas": "areas30/",
+    "previsao": "previsao30/",
+    "release": "https://github.com/mentive-solutions/startreco/releases/download/areas30-v1/"
+  }
+]

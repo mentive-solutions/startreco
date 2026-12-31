@@ -26,7 +26,7 @@ export function leRota(hash) {
 
 export const escreveRota = ({ uf, cidade } = {}) => `#/${[uf, uf && cidade].filter(Boolean).join('/')}`;
 
-/** Deixa só o que existe. cidades: municipios do areas.json. emBreve: a cidade pedida ainda não tem previsão. */
+/** Deixa só o que existe. cidades: as que têm previsão, por código. emBreve: a cidade pedida ainda não tem previsão. */
 export function arruma(rota, cidades) {
   const uf = UFS[rota.uf] ? rota.uf : null;
   if (!uf || !rota.cidade) return { uf, cidade: null };
