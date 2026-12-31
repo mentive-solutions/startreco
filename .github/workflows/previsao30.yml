@@ -1,57 +1,66 @@
 name: previsao30
-# Previsão a 30 m na RH Guaíba, a cada 3 horas: chuva do Open-Meteo + réguas da ANA -> nível da água por trecho de rio nos próximos 10 dias
-# e o resumo por cidade -> Release previsao30-latest (o pages publica). Não depende do workflow forecast, que faz a previsão nacional.
+# Previsão a 30 m em cada região de web/public/regioes.json, a cada 3 horas: chuva do Open-Meteo + réguas da ANA -> nível da água por trecho de rio nos
+# próximos 10 dias e o resumo por cidade -> um arquivo por região na Release previsao30-latest (o pages publica). Uma região que falha não para as
+# outras: o site continua com a última previsão dela. Não depende do workflow forecast, que faz a previsão nacional.
 on:
   schedule:
     - cron: "17 */3 * * *"   # 00h17, 03h17, 06h17… de Brasília. O GitHub atrasa os horários marcados por horas: com 8 por dia, o atraso pesa menos
+  push:                      # região nova na lista, ou pacotes novos de uma delas: a previsão sai logo, sem esperar o próximo horário
+    branches: [main]
+    paths: ["web/public/regioes.json"]
   workflow_dispatch:
 permissions:
   contents: write
 concurrency: { group: previsao30, cancel-in-progress: false }
+env: { GH_TOKEN: "${{ github.token }}" }
 jobs:
+  regioes:
+    runs-on: ubuntu-latest
+    outputs: { lista: "${{ steps.lista.outputs.lista }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: lista
+        run: |
+          lista=$(python3 pipeline/publica.py matriz)
+          echo "lista=$lista" >> "$GITHUB_OUTPUT"
+      - run: |
+          gh release view previsao30-latest >/dev/null 2>&1 || gh release create previsao30-latest --latest=false -t previsao30-latest -n "Última previsão a 30 m do StarTreco, um arquivo por região (protótipo, provisória). Publicada no site pelo workflow pages. Formato em docs/manifest.md. Fontes: Open-Meteo (CC BY 4.0) e ANA."
   previsao:
+    needs: regioes
+    name: "${{ matrix.regiao.nome }}"
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env: { GH_TOKEN: "${{ github.token }}" }
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix: { regiao: "${{ fromJSON(needs.regioes.outputs.lista) }}" }
+    env: { RELEASE: "${{ matrix.regiao.release }}", PACOTE: "${{ matrix.regiao.pacote }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install "numpy>=1.26" "numba>=0.59" "requests>=2.31"
-      - name: Arquivo do motor (Release areas30-v1)
-        id: motor
-        run: |
-          mkdir -p out/motor30
-          if gh release view areas30-v1 >/dev/null 2>&1; then
-            gh release download areas30-v1 -p motor30.npz -D out/motor30
-            echo "tem=sim" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::A Release areas30-v1 ainda não existe: sem previsão de 30 m hoje."
-          fi
+      - name: Arquivo do motor
+        run: curl -fsSL --retry 5 --retry-all-errors --create-dirs -o out/motor30/motor30.npz "${RELEASE}motor30.npz"
       - name: Previsão dos próximos 10 dias
-        if: steps.motor.outputs.tem == 'sim'
         run: python pipeline/previsao_30m.py --motor out/motor30/motor30.npz --out out/previsao30
       - name: Limites dos municípios (IBGE) já baixados
-        if: steps.motor.outputs.tem == 'sim'
         continue-on-error: true
         uses: actions/cache@v4
-        with: { path: out/malha30, key: malha30-rs-v1 }
+        with: { path: out/malha30, key: "malha30-${{ matrix.regiao.nome }}-v1" }
       - name: Resumo por cidade, para as cores do mapa   # se falhar, a previsão sai do mesmo jeito e o mapa fica nas cores neutras
         id: cidades
-        if: steps.motor.outputs.tem == 'sim'
         continue-on-error: true
         timeout-minutes: 10
         run: |
           pip install "scipy>=1.11" "rasterio>=1.3"
-          gh release download areas30-v1 -p areas30.tar.gz -D out
+          curl -fsSL --retry 5 --retry-all-errors -o out/areas30.tar.gz "${RELEASE}areas30.tar.gz"
           mkdir -p out/areas30 && tar -xzf out/areas30.tar.gz -C out/areas30
-          python pipeline/cidades_30m.py --areas out/areas30 --previsao out/previsao30 --malha out/malha30/rs.json
+          python pipeline/cidades_30m.py --areas out/areas30 --previsao out/previsao30
       - if: steps.cidades.outcome == 'failure'
         run: |
-          echo "::warning::O resumo por cidade falhou. O mapa do site sai sem as cores hoje."
+          echo "::warning::O resumo por cidade falhou. O mapa do site sai sem as cores desta região."
       - name: Publicar na Release previsao30-latest
-        if: steps.motor.outputs.tem == 'sim'
         run: |
-          tar -czf previsao30.tar.gz -C out/previsao30 $(ls out/previsao30)
-          gh release view previsao30-latest >/dev/null 2>&1 || gh release create previsao30-latest --latest=false -t previsao30-latest -n "Última previsão a 30 m do StarTreco na RH Guaíba (protótipo, provisória). Publicada no site pelo workflow pages. Formato em docs/manifest.md. Fontes: Open-Meteo (CC BY 4.0) e ANA."
-          gh release upload previsao30-latest previsao30.tar.gz --clobber
+          tar -czf "$PACOTE" -C out/previsao30 $(ls out/previsao30)
+          gh release upload previsao30-latest "$PACOTE" --clobber
