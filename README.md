@@ -1,17 +1,20 @@
 # StarTreco
 
-Mostra onde pode alagar nos próximos 10 dias, com detalhe de 30 metros, nas 248 cidades da região do Guaíba (RS). No resto do Brasil há uma previsão
-com menos detalhe, de 0,9 km. Projeto da Mentive, gratuito e sem fins comerciais. Protótipo em teste: não substitui a Defesa Civil.
+Mostra onde pode alagar nos próximos 10 dias, com detalhe de 30 metros, em 268 cidades: as da bacia do Guaíba (RS) e as da bacia do
+rio Chopim (PR), com Francisco Beltrão. No resto do Brasil há uma previsão com menos detalhe, de 0,9 km. Projeto da Mentive, gratuito e sem fins comerciais. Protótipo em teste: não substitui a Defesa Civil.
 
 Site: https://startreco.mentive.com.br/
 
 ## Previsão por cidade, a 30 m (página inicial)
 
-1. **A cada 3 horas** (`pipeline/previsao_30m.py`, workflow `previsao30`): a chuva do Open-Meteo vira água nos 15 mil trechos de rio da bacia, dia a dia, com o
+1. **A cada 3 horas** (`pipeline/previsao_30m.py`, workflow `previsao30`): em cada bacia, a chuva do Open-Meteo vira água nos trechos de rio, dia a dia, com o
    solo, a evaporação e a água que vem de cima. As medidas da ANA corrigem a conta. Sai o nível da água de cada trecho nos próximos 10 dias.
-2. **Uma vez só, no PC** (`pipeline/export_areas.py`): relevo sem os prédios, drenagem e a suscetibilidade da U-Net, em pacotes pequenos por área.
+2. **Uma vez só, no PC** (`pipeline/export_areas.py`): relevo sem os prédios e drenagem, em pacotes pequenos por área. No Guaíba, também a
+   suscetibilidade da U-Net.
 3. **No navegador** (`web/src/motor/`): ao abrir uma cidade, o aparelho junta os dois e desenha os 10 dias. Não há servidor. Se nada
    está previsto nela, o relevo nem é baixado.
+
+As bacias estão em `web/public/regioes.json`. Como preparar e publicar outra: `docs/regioes.md`.
 
 Passo a passo, medidas e limites em `docs/ESTADO.md` (Reconstrução a 30 m) e `docs/validacao.md`.
 

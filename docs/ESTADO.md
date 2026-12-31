@@ -3,7 +3,7 @@
 Registro do que existe, para o relatório final do projeto. Repositório: https://github.com/mentive-solutions/startreco. Site:
 https://startreco.mentive.com.br/. Planos: Notion, MENTIVE - StarTreco > Plano v2 (previsão nacional) e Plano v3 (30 m).
 
-Desde a Fase 6 do Plano v3, a página inicial é a previsão por cidade a 30 m, na região do Guaíba: ver "Reconstrução a 30 m", abaixo. As seções
+Desde a Fase 6 do Plano v3, a página inicial é a previsão por cidade a 30 m, em parte do Rio Grande do Sul e do Paraná: ver "Reconstrução a 30 m", abaixo. As seções
 daqui até lá são da previsão nacional a 0,9 km, que continua saindo todo dia e fica em `nacional.html`.
 
 ## Resumo em cinco linhas
@@ -516,9 +516,8 @@ cidade monta o mapa dos 10 dias, e o Voltar resolve um toque errado.
 
 ### Segunda região: a bacia do rio Chopim, com Francisco Beltrão (30/12/2026)
 
-Escolha do Bryam: o rio Marrecas, que passa por Francisco Beltrão. A região é a bacia inteira do Chopim (7.479 km², 20 cidades no PR e em SC), para
-contar toda a água que chega. **Está pronta no PC e ainda não está no site**: antes, o site e as rotinas `previsao30` e `pages` precisam ler mais de
-uma região. O passo a passo, o que mudou e os limites estão em `docs/regioes.md`.
+Escolha do Bryam: o rio Marrecas, que passa por Francisco Beltrão. A região é a bacia inteira do Chopim (7.479 km², com um pedaço em SC;
+as 20 cidades são do PR), para contar toda a água que chega. O passo a passo, o que mudou e os limites estão em `docs/regioes.md`.
 
 - O pipeline inteiro aceita `--regiao`. O que muda de uma bacia para outra fica em `pipeline/startreco/regioes.py`; o limite e os rios vêm da ANA.
 - Rios: KGE de 0,73 em Francisco Beltrão nos anos que não entraram no ajuste. Com as réguas, 0,82 para o dia seguinte, na média dos postos.
@@ -527,7 +526,22 @@ uma região. O passo a passo, o que mudou e os limites estão em `docs/regioes.m
   ou mais.
 - Pacotes: 178 ladrilhos, 12,6 MB. A previsão de 30/12 saiu com 4 postos transmitindo e nada previsto nos 10 dias.
 - O Guaíba não mudou: cheia comum, cheias de estudo e motor iguais aos que estão no ar.
-- **O túnel de contenção de Beltrão não entra na conta.** O mapa mostra a cidade sem ele, e a página tem de dizer isso.
+- **O túnel de contenção de Beltrão não entra na conta.** O mapa mostra a cidade sem ele, e a página dela diz isso.
+
+### Várias regiões no site (30/12/2026)
+
+Decisões do Bryam: separar os arquivos por região e guardar os pacotes de relevo num repositório por região do Brasil. O primeiro é o
+[startreco-sul](https://github.com/mentive-solutions/startreco-sul), com o Chopim. O Guaíba continua neste repositório por enquanto, nos mesmos endereços.
+
+- **O site não conhece nenhuma região pelo nome.** A lista `web/public/regioes.json` diz onde estão os pacotes e a previsão de cada uma, e serve também às
+  rotinas. Região nova é uma entrada nela.
+- **Cada um baixa só o que abre.** Na tela do Brasil vem o resumo de cada região, de poucos kB; a lista de cidades, só a do estado aberto; o relevo, só o
+  da cidade.
+- **Uma região não derruba a outra.** Cada uma é uma tarefa do `previsao30`. A que falha mantém no site a última previsão, e a página diz qual está
+  atrasada.
+- **Cidade na divisa de duas bacias** vira um mapa só, com a previsão das duas. Ainda não há nenhuma: o teste usa uma inventada.
+- A página de Francisco Beltrão avisa que o túnel não entra na conta.
+- Falta guardar a chuva passada, antes da terceira região: ver o item 3 da próxima tabela.
 
 ### Quanto a U-Net acrescenta (30/12/2026)
 
@@ -547,23 +561,24 @@ pouco de cheia de verdade (acerto de 0,804 contra 0,826). Região nova fica sem 
 
 ### Quanto pesa o Brasil inteiro (30/12/2026)
 
-Contas a partir do que a região do Guaíba (86.535 km², 1% do país) ocupa hoje. São estimativas: o tamanho por km² muda com o relevo.
+Contas a partir do que a região do Guaíba (86.535 km², 1% do país) ocupa hoje. São estimativas: o tamanho por km² muda com o relevo e com os córregos. No
+Chopim, com vales encaixados e córregos, cada km² ocupa 3,3 vezes o do Guaíba.
 
 | O quê | Hoje, no Guaíba | Brasil inteiro | Limite | Cabe? |
 | --- | --- | --- | --- | --- |
 | O que cada pessoa baixa por cidade | metade das cidades até 0,4 MB; a maior, 8 MB | igual: só vem a cidade aberta | | sim |
 | Cálculo no aparelho | por cidade | igual | | sim |
 | Lista de cidades (`areas.json`) | 14 kB comprimido | cerca de 0,3 MB em toda visita | | melhor um arquivo por região |
-| Pacotes do relevo | 44 MB | cerca de 4,3 GB | 1 GB por site no GitHub Pages | não: cabem umas 20 regiões |
+| Pacotes do relevo | 44 MB | de 4 a 14 GB | 1 GB por site no GitHub Pages | não: um repositório por região do Brasil, e mais de um nas maiores |
 | Visitas | poucas | uns 125 mil mapas calculados por mês | 100 GB por mês no GitHub Pages | aperta numa cheia grande |
 | Rodada da previsão no GitHub | cerca de 1 min | cerca de 1 min por região, várias ao mesmo tempo | grátis em repositório público | sim |
 | Chuva (Open-Meteo, uso gratuito) | cerca de 400 consultas por rodada | cerca de 21 mil por rodada | 10 mil por dia | não, do jeito de hoje |
 
 O que muda antes de crescer, sem pagar nada:
 
-1. **Arquivos por região.** Cada região com a sua lista, os seus pacotes e a sua previsão. O site só lê a região aberta. Fazer já na segunda região.
-2. **Pacotes fora do site principal**, perto de 20 regiões: um repositório com Pages por região (o Pages já libera a leitura por outro site) ou o
-   Cloudflare R2, que tem 10 GB grátis e não cobra a saída de dados. O R2 pede uma conta: decisão do Bryam.
+1. **Arquivos por região.** Feito em 30/12, com a segunda região.
+2. **Pacotes fora do site principal.** Começou em 30/12, com o `startreco-sul`. Estimativa por região do Brasil, do tamanho por km² do Guaíba ao do Chopim:
+   Sul, 0,3 a 0,9 GB; Sudeste, 0,4 a 1,5; Nordeste, 0,7 a 2,4; Centro-Oeste, 0,8 a 2,5; Norte, 1,8 a 6. Onde um repositório encher, abre-se outro.
 3. **Chuva passada guardada.** Hoje cada rodada baixa de novo 102 dias por ponto, e isso conta como umas 7 consultas. Guardando o que já passou e
    pedindo só os dias novos, cada ponto conta como uma: cerca de 2.900 por rodada no país, ou 3 rodadas por dia dentro do limite.
 
@@ -610,7 +625,7 @@ dele é publicado.
 - Quem mudar uma conta do mapa em `areas30.py` ou `physics30.py` muda também o `web/src/motor/fisica.js`: o `test_motor_js.py` compara os
   dois. Depois, rodar `export_areas.py exemplo`, que refaz o exemplo do teste do site.
 - Os níveis do dia e os ladrilhos só combinam com a mesma `versao`, que muda quando os trechos mudam. O motor avisa se forem diferentes.
-- O `cidades_30m.py` usa a malha municipal do IBGE guardada no cache do GitHub (`malha30-rs-v1`). Se um limite mudar, trocar o nome do cache.
+- O `cidades_30m.py` usa a malha municipal do IBGE guardada no cache do GitHub (`malha30-<região>-v1`). Se um limite mudar, trocar o nome do cache.
 - O erro da previsão de chuva não foi medido: as medidas da correção pela régua usam a chuva que de fato caiu.
 - Mapa do resultado (decisão do Bryam em 29/12): três faixas, de `physics30.faixas`. O vermelho é a previsão; o laranja e
   o amarelo são só alerta, por fora dela. Medidas em `docs/validacao.md`.

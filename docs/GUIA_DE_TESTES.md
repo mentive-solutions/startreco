@@ -2,7 +2,8 @@
 
 Site: https://startreco.mentive.com.br/
 
-O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com detalhe de 30 metros, nas 248 cidades da região do Guaíba (RS).
+O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com detalhe de 30 metros, em 248 cidades da bacia do Guaíba (RS) e 20
+da bacia do rio Chopim (PR), com Francisco Beltrão.
 É um protótipo: o objetivo destes testes é achar o que está errado, não confirmar que está certo.
 
 ## Antes de começar
@@ -14,7 +15,7 @@ O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com 
 
 ## Como usar
 
-1. **Estado:** toque no Rio Grande do Sul, no mapa, ou escolha na lista. Os outros estados estão em cinza, "em breve".
+1. **Estado:** toque no Rio Grande do Sul ou no Paraná, no mapa, ou escolha na lista. Os outros estados estão em cinza, "em breve".
 2. **Cidade:** toque na cidade ou escolha na lista. Vermelho é alagamento previsto em algum dos 10 dias, mais escuro quanto maior a área; azul é
    nada previsto; cinza é em breve. O mapa fica travado até aqui.
 3. **Resultado:** aparece "Montando o mapa…" e, em seguida, a cidade inteira com os 10 dias. O zoom e o arraste ficam livres. Troque o dia nos botões
@@ -25,9 +26,9 @@ O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com 
 | No mapa do resultado | O que quer dizer |
 | --- | --- |
 | Vermelho | alagamento previsto |
-| Laranja | pode alagar, chance alta: até 200 m da água prevista e até 1,5 m acima dela |
+| Laranja | pode alagar, chance alta: até 200 m da água prevista e até 1,5 m acima dela. No Paraná, também córrego que pode transbordar |
 | Amarelo riscado | pode alagar, chance baixa, fique de olho: até 500 m e até 5 m acima |
-| Cinza riscado | sem previsão: fora da bacia do Guaíba |
+| Cinza riscado | sem previsão: fora das bacias com previsão |
 
 ## O que conferir
 
@@ -49,7 +50,8 @@ O StarTreco mostra onde a água dos rios pode chegar nos próximos 10 dias, com 
 | 2 | Porto Alegre | A maior cidade, com o Guaíba ao lado | Com o Guaíba alto, ilhas e margens baixas alagam primeiro; o alto da cidade fica sem cor |
 | 3 | Campo Bom ou Lajeado | Cidades pequenas à beira de rios que sobem rápido | Resultado em 1 segundo ou menos |
 | 4 | São Gabriel ou Viamão | Parte da cidade fica fora da bacia | Cinza riscado nessa parte, e as porcentagens só da outra |
-| 5 | São Paulo (estado) | Ainda sem previsão detalhada | "Em breve", com o caminho para o mapa nacional |
+| 5 | Francisco Beltrão | Cheia rápida, córregos e um túnel que a conta não vê | O aviso do túnel no resultado; laranja, e nunca vermelho, nos córregos |
+| 6 | São Paulo (estado) | Ainda sem previsão detalhada | "Em breve", com o caminho para o mapa nacional |
 
 A melhor conferência é depois da chuva: anote o que o mapa previa e compare com o que aconteceu, com o nível dos rios (ANA) e com os avisos da Defesa
 Civil.
@@ -65,7 +67,7 @@ Civil.
 ## O mapa nacional
 
 O link "Ver o mapa nacional, com menos detalhe" aparece na tela do Brasil e nos estados sem previsão detalhada. Ele abre a previsão anterior, do
-país todo, com grade de cerca de 0,9 km e linha do tempo de 16 dias. Na região do Guaíba ela pode discordar da previsão por cidade: vale a por
+país todo, com grade de cerca de 0,9 km e linha do tempo de 16 dias. No Rio Grande do Sul e no Paraná ela pode discordar da previsão por cidade: vale a por
 cidade.
 
 O que conferir nele:

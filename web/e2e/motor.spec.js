@@ -7,6 +7,7 @@ import { gunzipSync } from 'node:zlib';
 // fixtures/motor vem de "python pipeline/export_areas.py exemplo"; esperado.bin é o mapa que o Python faz do mesmo quadro.
 const raiz = fileURLToPath(new URL('./fixtures/motor/', import.meta.url)), fonte = fileURLToPath(new URL('../src/motor/', import.meta.url));
 const areas = JSON.parse(readFileSync(`${raiz}areas30/areas.json`, 'utf8')), quadro = areas.municipios['4303905'].quadros[0];
+const REGIAO = { areas: 'areas30/', previsao: 'previsao30/' };
 
 async function abre(page, { niveis = {} } = {}) {
   const pedidos = [];
@@ -30,10 +31,10 @@ async function liga(page) {
 
 test('faz os 10 dias em menos de 1 s e dá o mesmo mapa que o Python', async ({ page }) => {
   const pedidos = await abre(page);
-  const r = await page.evaluate(async (q) => {
-    const x = await window.motor.preve(q);
+  const r = await page.evaluate(async ([reg, q]) => {
+    const x = await window.motor.preve(reg, q);
     return { ...x, mapa: Array.from(x.mapa) };
-  }, quadro);
+  }, [REGIAO, quadro]);
   const certo = gunzipSync(readFileSync(`${raiz}esperado.bin`)), n = 512 * 512;
   let iguais = 0;
   r.mapa.forEach((v, p) => { for (let d = 0; d < 10; d++) if (((v >>> (2 * d)) & 3) === certo[d * n + p]) iguais++; }); // 2 bits por dia
@@ -47,14 +48,14 @@ test('faz os 10 dias em menos de 1 s e dá o mesmo mapa que o Python', async ({ 
   expect(total).toBeLessThan(222);
 
   const antes = pedidos.length; // de novo, com máscara de meio quadro: nenhum ladrilho é baixado outra vez
-  const meio = await page.evaluate(async (q) => (await window.motor.preve(q, new Uint8Array(512 * 512).fill(1, 0, 256 * 512))).km2[5], quadro);
+  const meio = await page.evaluate(async ([reg, q]) => (await window.motor.preve(reg, q, new Uint8Array(512 * 512).fill(1, 0, 256 * 512))).km2[5], [REGIAO, quadro]);
   expect(meio.reduce((a, b) => a + b)).toBeCloseTo(total / 2, 6);
   expect(pedidos.slice(antes).filter((p) => p.endsWith('.bin'))).toEqual([]);
 });
 
 test('avisa quando os dados não combinam ou não chegam', async ({ page }) => {
   await abre(page, { niveis: { versao: 'outra' } });
-  const erro = () => page.evaluate((q) => window.motor.preve(q).then(() => '', (e) => e.message), quadro);
+  const erro = () => page.evaluate(([reg, q]) => window.motor.preve(reg, q).then(() => '', (e) => e.message), [REGIAO, quadro]);
   expect(await erro()).toContain('versões diferentes');
   await page.route('**/areas30/areas.json', (r) => r.fulfill({ status: 503, body: '' }));
   await liga(page);

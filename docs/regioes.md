@@ -3,10 +3,10 @@
 Uma região é uma bacia fechada: toda a água que chega às cidades dela cai dentro dela. O que muda de uma para outra fica em
 `pipeline/startreco/regioes.py`; o resto do pipeline é o mesmo. As opções de cada etapa estão no começo de cada arquivo.
 
-| Região | Área | Cidades | Situação em 30/12/2026 |
+| Região | Área | Cidades | Onde ficam os pacotes |
 | --- | --- | --- | --- |
-| `guaiba`: bacia do Guaíba (RS) | 86.535 km² | 248 | no ar |
-| `chopim`: bacia do rio Chopim (PR e SC), com o rio Marrecas e Francisco Beltrão | 7.479 km² | 20 | pronta no PC; falta o site ler mais de uma região |
+| `guaiba`: bacia do Guaíba (RS) | 86.535 km² | 248 | neste site: Release `areas30-v1` |
+| `chopim`: bacia do rio Chopim (PR e SC), com o rio Marrecas e Francisco Beltrão | 7.479 km² | 20 | [startreco-sul](https://github.com/mentive-solutions/startreco-sul): Release `chopim-v1` |
 
 ## Como preparar uma região
 
@@ -48,6 +48,25 @@ Testado num PC com 32 GB de memória. Uma bacia como a do Guaíba ocupa uns 5 GB
 - **Uma cheia conhecida contra um mapa de outra origem**: estudo, área de risco do Serviço Geológico ou fotos da Defesa Civil.
 - **Obras contra cheias** (túnel, dique, barragem de contenção) não estão no relevo. Listar e avisar no site.
 
+## Como publicar uma região
+
+O site e as rotinas não conhecem nenhuma região pelo nome: tudo sai da lista `web/public/regioes.json` (campos em `docs/manifest.md`). Os pacotes de
+relevo ficam num repositório de dados por região do Brasil, e a bacia vai para aquele onde o rio dela termina. O do Sul é o
+[startreco-sul](https://github.com/mentive-solutions/startreco-sul).
+
+1. **Release no repositório de dados**, com o `areas30.tar.gz` e o `motor30.npz` de `out/<região>/release30/`. O nome leva a versão: `chopim-v1`.
+2. **Uma linha no `pacotes.txt`** desse repositório. O workflow `pages` de lá publica os pacotes. Conferir que o `areas.json` abre no endereço.
+3. **Uma entrada em `web/public/regioes.json`**, por PR. No merge, o `previsao30` calcula a região na hora, e o site passa a mostrá-la em poucos minutos.
+
+Pacotes novos de uma região que já está no ar vão numa versão nova (`chopim-v2`), com as duas no `pacotes.txt`. O PR troca `areas` e `release` juntos: o
+mapa e a previsão mudam de uma vez, e quem está com a página aberta não perde os arquivos antigos. Depois, a versão velha pode sair.
+
+**Quando um repositório encher** (1 GB por site no GitHub Pages; o workflow para em 900 MB), a próxima bacia vai para outro, como `startreco-norte-2`. Só
+o endereço na lista muda.
+
+**Cidade na divisa de duas bacias**: cada região a traz com a parte que é dela, e o site junta os dois mapas. Nenhuma cidade está nesse caso ainda; o
+teste usa uma inventada. A cor dela na lista e no mapa do estado é a da parte com mais alagamento; a soma aparece ao abrir a cidade.
+
 ## Bacia do rio Chopim (30/12/2026)
 
 O rio Marrecas passa por Francisco Beltrão e deságua no Santana, que deságua no Chopim, que deságua no Iguaçu. A região é a bacia do Chopim inteira,
@@ -82,7 +101,8 @@ calha), então vale testar. Muda o mapa que está no ar e pede nova calibração
 ### Limites
 
 - **O túnel de contenção de Francisco Beltrão não entra na conta.** Ele funciona desde dezembro de 2024 e desvia até 310 m³/s. O mapa mostra a cidade
-  sem ele, e por isso tende a marcar mais alagamento no centro do que deve haver. É o lado seguro, mas a página da cidade tem de avisar.
+  sem ele, e por isso tende a marcar mais alagamento no centro do que deve haver. É o lado seguro, e a página da cidade avisa (`avisos`, na lista de
+  regiões).
 - A conta é por dia. Chuva forte de poucas horas no Marrecas pode passar mais alta do que o previsto.
 - Os picos saem mais baixos do que os medidos até a régua reagir (`docs/validacao.md`).
 - O alagamento de rua por drenagem não aparece, nem o de córregos com menos de 0,5 km² de bacia.

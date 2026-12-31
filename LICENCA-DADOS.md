@@ -8,7 +8,8 @@ O StarTreco existe para ajudar a salvar vidas e bens. Ele é gratuito, e ningué
 
 Vale para:
 
-- os pacotes de área a 30 m: `areas30.tar.gz` e `motor30.npz`, da Release `areas30-v1` e das próximas versões dela, a pasta `areas30/` do site e
+- os pacotes de área a 30 m: `areas30.tar.gz` e `motor30.npz`, da Release `areas30-v1`, das próximas versões dela e dos repositórios de dados, como o
+  [startreco-sul](https://github.com/mentive-solutions/startreco-sul); as pastas publicadas a partir deles; e
   o exemplo em `web/e2e/fixtures/motor/`;
 - as previsões diárias, nas Releases `forecast-latest` e `previsao30-latest` e no site;
 - os modelos treinados, nas Releases `model-*`.

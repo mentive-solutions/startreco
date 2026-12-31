@@ -50,11 +50,27 @@ workflow `pages` em `https://startreco.mentive.com.br/forecast/latest/`.
 
 ## Versão de 30 m: pacotes de área e níveis do dia
 
-O workflow `pages` publica os pacotes em `areas30/` (Release `areas30-v1`) e os níveis do dia em `previsao30/` (Release `previsao30-latest`). A página
-inicial lê o `areas.json` e o `cidades30.json`; o resto só é baixado quando a pessoa abre uma cidade, pelo `web/src/motor/worker.js`. Todos os inteiros
-são little-endian. Os `.bin` são gzip; o motor também aceita o arquivo que o servidor já entregou descomprimido.
+Cada região tem uma pasta de pacotes, que só muda quando o relevo muda, e uma de previsão, refeita a cada 3 horas. A página inicial lê a lista de regiões
+e o `cidades30.json` de cada uma; o `areas.json` só vem quando a pessoa abre um estado da região, e o resto, quando ela abre uma cidade, pelo
+`web/src/motor/worker.js`. Todos os inteiros são little-endian. Os `.bin` são gzip; o motor também aceita o arquivo que o servidor já entregou descomprimido.
 
-O formato é o mesmo em todas as regiões (`docs/regioes.md`). Hoje o site publica só a do Guaíba.
+O formato é o mesmo em todas as regiões. Como preparar e publicar uma está em `docs/regioes.md`.
+
+### `regioes.json` (escrito à mão em `web/public/`)
+
+Uma entrada por região, na ordem em que aparecem no Sobre. O site, o `previsao30` e o `pages` leem a mesma lista (`pipeline/publica.py`).
+
+| Campo | Conteúdo |
+| --- | --- |
+| `nome`, `titulo` | os do cadastro, em `pipeline/startreco/regioes.py`. O título começa com "bacia": o site escreve "da bacia" e "na bacia" |
+| `estados` | siglas dos estados em que alguma cidade tem previsão |
+| `areas` | pasta dos pacotes. Um caminho (`areas30/`) é deste site, e o `pages` o preenche; um endereço `https` é de um repositório de dados |
+| `previsao` | pasta da previsão, sempre neste site. Dá o nome do arquivo na Release `previsao30-latest`: `previsao30/chopim/` é `previsao30-chopim.tar.gz` |
+| `release` | endereço de onde a rotina baixa o `areas30.tar.gz` e o `motor30.npz` |
+| `corregos` | `true` se a região tem a camada dos córregos: muda a explicação do laranja |
+| `avisos` | por código de cidade, uma frase que aparece no resultado dela |
+
+Nos nomes abaixo, `areas30/` e `previsao30/` são as pastas da região do Guaíba.
 
 ### `areas30/areas.json` (`export_areas.py municipios`)
 

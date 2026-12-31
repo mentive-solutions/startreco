@@ -3,27 +3,29 @@
 Workflow `forecast` (cron 09h UTC = 06h de Brasília, ou manual) → Release `forecast-latest` → workflow `pages`
 publica em `forecast/latest/`. Formato em `docs/manifest.md`.
 
-## Previsão a 30 m (RH Guaíba)
+## Previsão a 30 m, por região
 
-Workflow `previsao30` (a cada 3 horas, aos 17 minutos: 00h17, 03h17, 06h17… de Brasília; ou manual) → Release `previsao30-latest` → workflow `pages` publica em
-`previsao30/`. Não depende do `forecast`: se um falhar, o outro sai.
+Workflow `previsao30` (a cada 3 horas, aos 17 minutos: 00h17, 03h17, 06h17… de Brasília; ou manual) → um arquivo por região na Release `previsao30-latest`
+→ workflow `pages` publica em `previsao30/`. As regiões são as da lista `web/public/regioes.json`, e cada uma é uma tarefa separada: se a de uma falhar,
+as outras saem, e o site mantém a última previsão dela. Mudar a lista na `main` também dispara a rotina. Não depende do `forecast`.
 
-Os pacotes de área e o arquivo do motor ficam na Release `areas30-v1`. Só mudam quando o relevo, os trechos ou a calibração mudarem:
+Se o `pages` não conseguir baixar um arquivo que existe, ele para, e o site de antes continua no ar.
+
+Os pacotes de área e o arquivo do motor do Guaíba ficam na Release `areas30-v1`; os das outras regiões, nos repositórios de dados (`docs/regioes.md`). Só
+mudam quando o relevo, os trechos ou a calibração mudarem. No Guaíba:
 
 1. `python pipeline/export_areas.py ladrilhos`, depois `municipios`, `motor`, `conferir` e `pacote`. O último grava `out/release30/areas30.tar.gz`
    e `out/release30/motor30.npz` e confere se os dois são da mesma versão.
 2. Na Release `areas30-v1`, trocar os dois arquivos juntos.
 3. Actions → `previsao30` → Run workflow. Ao terminar, o `pages` roda sozinho.
 
-Conferência:
+Conferência, na tarefa de cada região:
 
-1. O log do `previsao30` mostra as réguas usadas, o nível do Guaíba nos 10 dias e quantos trechos passam da cheia comum. O passo do resumo mostra
+1. O log do `previsao30` mostra as réguas usadas, o nível do Guaíba nos 10 dias (só na região dele) e quantos trechos passam da cheia comum. O passo do resumo mostra
    quantas cidades têm alagamento previsto e as mais atingidas. Se só ele falhar, sai um aviso, e o mapa do site fica sem as cores nesse dia.
 2. `reguas` vazia no `niveis30.json`: a ANA não respondeu, e a previsão saiu só com a chuva. Um dia não é problema; vários dias seguidos
    precisam de atenção, porque as cheias extremas saem mais baixas sem as réguas.
 3. "Open-Meteo não respondeu" ou "falhas demais": a previsão do dia não sai e o site mantém a anterior. Rodar de novo à mão.
-
-Isto vale para a região do Guaíba, a única no ar. A da bacia do rio Chopim está pronta no PC (`docs/regioes.md`) e ainda não tem rotina.
 
 O GitHub Actions alcança o servidor da ANA: em 30/12 vieram 6 dos 7 postos de vazão e a régua do Cais Mauá, com medidas até o dia anterior.
 
@@ -88,13 +90,13 @@ assim o mapa acompanha a chuva prevista, que muda em poucas horas. Cada rodada l
 primeiros dias, quantas das 8 de fato saem. Enquanto a primeira do dia não sai, a página mostra a de ontem, com aviso.
 
 Em repositório público, o GitHub desliga os horários marcados depois de 60 dias sem atividade. Se o projeto ficar parado, a previsão para: em
-Actions, abrir o workflow e clicar em Enable workflow.
+Actions, abrir o workflow e clicar em Enable workflow. Os repositórios de dados não têm horário marcado: só publicam quando alguém muda o `pacotes.txt`.
 
 ## Checklist diário
 
 1. Actions → `forecast`: o run do dia passou (marcado para as 06h, costuma sair à tarde)? Se falhou com "Open-Meteo falhou 6 vezes", rodar de novo à mão.
 2. `forecast-latest/manifest.json`: `generated_at` de hoje, 16 dias, `provisional` e `provisional_reason`.
 3. `nacional.html`: a linha do tempo começa hoje e o aviso de camada provisória aparece enquanto `provisional` for true.
-4. Actions → `previsao30`: os runs do dia passaram, sem aviso no resumo por cidade?
+4. Actions → `previsao30`: os runs do dia passaram em todas as regiões, sem aviso no resumo por cidade?
 5. Página inicial: a frase com o número de cidades com alagamento previsto aparece, sem aviso de previsão atrasada. Abra a cidade mais atingida e
    confira se os km² do pior dia são os da lista.

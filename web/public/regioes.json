@@ -1,0 +1,22 @@
+[
+  {
+    "nome": "guaiba",
+    "titulo": "bacia do Guaíba",
+    "estados": ["RS"],
+    "areas": "areas30/",
+    "previsao": "previsao30/",
+    "release": "https://github.com/mentive-solutions/startreco/releases/download/areas30-v1/"
+  },
+  {
+    "nome": "chopim",
+    "titulo": "bacia do rio Chopim",
+    "estados": ["PR"],
+    "areas": "https://mentive-solutions.github.io/startreco-sul/chopim-v1/",
+    "previsao": "previsao30/chopim/",
+    "release": "https://github.com/mentive-solutions/startreco-sul/releases/download/chopim-v1/",
+    "corregos": true,
+    "avisos": {
+      "4108403": "O túnel que desvia parte da cheia do rio Marrecas, em uso desde dezembro de 2024, ainda não entra nesta conta. O mapa pode marcar mais alagamento no centro do que deve haver."
+    }
+  }
+]
